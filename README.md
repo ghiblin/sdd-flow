@@ -32,6 +32,7 @@ Classification happens once per intent (and once per split-off piece, if `sdd-fl
 - A single config file (below) instead of hardcoded ceremony.
 - One shared `scripts/` and `templates/` directory instead of per-skill duplicates.
 - No gate-marker machinery applied to *this plugin's own development* — see `docs/config-reference.md` if you're extending sdd-flow itself.
+- A size/split gate in `sdd-flow-plan`: a plan wide enough to decompose into independent pieces gets offered a `## Task Map` of sub-tasks, each landing on the shared feature branch or a dedicated one of its own, with a dependency map of what blocks what and what's parallel-safe. `sdd-flow-reconcile`/`sdd-flow-pr-validate` refuse to advance the issue's stage until every task is actually done (closed, and merged back if dedicated) — also checkable standalone with `sdd-flow-validate-tasks`.
 
 ## Installing
 
@@ -66,7 +67,7 @@ See `docs/config-reference.md` for the full key reference, including which alter
 ```
 .claude-plugin/plugin.json   plugin manifest
 agents/                      the orchestrator + its subagents (sdd-flow-*)
-skills/                      sdd-flow (orchestrator wrapper) + the 7 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate)
+skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks)
 hooks/                       sdd_gate_guard.py (hard build-gate check) + sdd_feature_guard.py (implementer can't edit feature files)
 scripts/                     shared stdlib-Python helpers + their unittest suites
 templates/                   shared issue-body templates

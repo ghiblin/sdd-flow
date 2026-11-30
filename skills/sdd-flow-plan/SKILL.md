@@ -13,6 +13,8 @@ Writes a short, high-level plan into the main issue's `## Plan` block: the appro
 
 Any decision in the plan that picks between viable approaches, is expensive to reverse, or crosses a module boundary gets an ADR — see **ADR check** below. This is the pipeline's primary ADR trigger point, and it runs at every tier.
 
+A plan wide enough to decompose into independent pieces of implementation work — not wide enough to be a *separate feature* (that's `sdd-flow-intent`'s own complexity gate, step 4 there, which splits into separate main issues before this skill ever runs) — gets offered a split into tracked sub-tasks with a dependency map, each either landing straight on the feature branch or on a short-lived branch of its own. See **Size/split gate** below.
+
 ## Tier profile
 
 Before step 1, read the main issue's `sdd:tier:<n>` label and load its profile: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdd_flow_config.py" . get-tier-profile <n>`.
@@ -24,8 +26,8 @@ Before step 1, read the main issue's `sdd:tier:<n>` label and load its profile: 
 ## Steps
 
 0. **Resolve the main issue.** `n=$(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-issue.py")`. If it exits non-zero, stop: the session is not on an `sdd/<n>-<slug>` branch. Tell the user to run `sdd-flow-intent` or to check out the feature branch. Read the issue with `gh issue view "$n" --json number,title,body,labels`. Check the stage note first:
-   - If the stage note starts with "Approval resume", the user approved this plan. Skip straight to the approval commands at the end of step 6. Do nothing else.
-   - If the stage note contains "The user requested these changes to the plan", this is a "Request changes" repeat. Before you write anything, check off the open approval line with the highest `k` as `changes requested` (see step 6). Then go on below, revising the plan content with the requested change.
+   - If the stage note starts with "Approval resume", the user approved this plan. Skip straight to the approval commands at the end of step 7. Do nothing else.
+   - If the stage note contains "The user requested these changes to the plan", this is a "Request changes" repeat. Before you write anything, check off the open approval line with the highest `k` as `changes requested` (see step 7). Then go on below, revising the plan content with the requested change.
 1. From the issue body block (between `<!-- sdd:begin -->` / `<!-- sdd:end -->`), read `**Intent:**`, `**Worktree:**` and `**Branch:**`.
 2. **Always write the plan in the feature's worktree — never on the main branch or the main checkout.** The issue body's `**Worktree:**` line is the repo-relative worktree path that `sdd-flow-intent` recorded; its `**Branch:**` line is the exact branch name (`sdd/<n>-<slug>`). **REQUIRED SUB-SKILL:** use `superpowers:using-git-worktrees` to ensure that worktree exists on that branch. If it is absent, create it from the current main branch. Do the rest of this skill from inside it. If this session is already confined to that worktree, just confirm the path matches. The worktree matters here only because **ADR check** below writes a tracked file (`docs/adr/`) that must land on the feature branch — the plan text itself is an issue-body edit, not a file in the checkout.
 3. **Write the plan.** Compose the plan content per the tier profile above. Write it to a scratch file, then:
@@ -35,9 +37,10 @@ Before step 1, read the main issue's `sdd:tier:<n>` label and load its profile: 
    ```
 
    It replaces the `## Plan` block's content (everything between the `## Plan` heading and the next `#`/`##`-level heading or `<!-- sdd:end -->` — an internal `###`+ subheading inside your own plan content does not end the block early, so structure a Tier 2 plan with subheadings freely). It refuses unless the body has exactly one `## Plan` heading, re-reads the issue afterward, and exits non-zero if the block does not match what was written. A non-zero exit means stop. Do not retry blindly. Report the failure.
-4. **ADR check** (see below) — run it against the plan content you just composed, before step 3's write if you want the ADR reference inlined, or as a follow-up edit to the same block otherwise. Either order is fine as long as every ADR-worthy decision in the written plan carries its `(see docs/adr/ADR-NNN-<slug>.md)` reference.
-5. Once the plan is written and every ADR check question is settled, end your turn with a `NEEDS_PLAN_REVIEW` block. Use the format your dispatch prompt gives. The results come back in a message starting `PLAN REVIEW RESULTS:`. Each finding is tagged `blocking:` or `follow-up:`. Fix each blocking finding (amend the plan with `set-plan.py` again) before continuing. File each follow-up finding as an issue with `create-follow-up.py`. Ask for round 2 only if round 1 had a blocking finding; never ask for round 3. After round 2, record each blocking finding that is still open as an `## Open decisions` question and ask the user with one `NEEDS_INPUT` per finding. Do not ask for the approval while a blocking finding is open.
-6. **Get the approval.** Add the approval line to `## Open decisions`. Take `k` one above the highest `k` present in lines of the form `Approve the plan? (plan <k>)`, and 1 for a first plan:
+4. **Size/split gate** (see below) — run it against the plan content you just composed. Skipped entirely at Tier 0 (`batch_mode: true` — there is no per-task implementation pass to split).
+5. **ADR check** (see below) — run it against the plan content you just composed, before step 3's write if you want the ADR reference inlined, or as a follow-up edit to the same block otherwise. Either order is fine as long as every ADR-worthy decision in the written plan carries its `(see docs/adr/ADR-NNN-<slug>.md)` reference.
+6. Once the plan is written and every ADR check and Size/split gate question is settled, end your turn with a `NEEDS_PLAN_REVIEW` block. Use the format your dispatch prompt gives. The results come back in a message starting `PLAN REVIEW RESULTS:`. Each finding is tagged `blocking:` or `follow-up:`. Fix each blocking finding (amend the plan with `set-plan.py` again) before continuing. File each follow-up finding as an issue with `create-follow-up.py`. Ask for round 2 only if round 1 had a blocking finding; never ask for round 3. After round 2, record each blocking finding that is still open as an `## Open decisions` question and ask the user with one `NEEDS_INPUT` per finding. Do not ask for the approval while a blocking finding is open. The Task Map (if any) does not go through this review loop — see **Size/split gate**.
+7. **Get the approval.** Add the approval line to `## Open decisions`. Take `k` one above the highest `k` present in lines of the form `Approve the plan? (plan <k>)`, and 1 for a first plan:
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/add-open-decision.py" "$n" --question "Approve the plan? (plan <k>)"
@@ -51,6 +54,42 @@ Before step 1, read the main issue's `sdd:tier:<n>` label and load its profile: 
    ```
 
    The script refuses unless the highest-numbered approval line is checked `yes` or `approved`. Never check it off before the user answers, and never write an approval the user did not give. It re-reads the issue afterward; a non-zero exit means the approval, the label or the body did not land. Stop. Do not retry blindly. Report the failure.
+
+## Size/split gate
+
+Skipped entirely when the tier profile's `batch_mode` is `true` (Tier 0 — the whole intent is one batch commit; there is no per-task implementation pass to split). Distinct from `sdd-flow-intent`'s own complexity gate (its step 4): that gate decides whether something is independent enough to be a **separate main issue**, with its own worktree, spec and tier — it runs first, before this skill is ever dispatched. This gate never creates another issue. It stays inside the one issue/spec/tier already settled; it only decides how the implementation pass that follows (`sdd-flow-tdd`) breaks the work into tracked, ordered sub-tasks.
+
+1. Scan the plan you just composed for a split signal: it names **3 or more** distinct components/modules as separate pieces of work, or it decomposes into pieces that touch disjoint files/data and could plausibly be built and reviewed apart from each other. This is a judgment call on the plan's own content, the same way `sdd-flow-intent`'s multi-layer heuristic is — don't wait for the split to be "independently obvious."
+2. No signal found → continue straight to the ADR check. No Task Map is written; nothing else in this section applies.
+3. Signal found → `NEEDS_INPUT`: "This plan touches `<N>` independent pieces — split the implementation into sub-tasks within this issue?", options `Split` (recommended) / `Keep as one`.
+4. `Keep as one` → continue straight to the ADR check, same as no signal.
+5. `Split` → draft the task list, covering the whole plan with no gaps and no overlaps:
+   - Each task gets a short local id (`T1`, `T2`, …), a one-line title, and a `depends on` list taken from the plan's own stated order or data flow — never guessed. Two tasks with no dependency edge between them are the parallel-safe pairs (recorded for the user's own judgment; this pipeline still runs `sdd-flow-tdd` on them one at a time, never concurrently).
+   - Each task's `branch` defaults to `shared` (its commits land straight on the feature branch, exactly like an unsplit plan today). Propose `dedicated:sdd/<n>-<task-slug>` only when the task has no dependency edge to or from any other not-yet-done task **and** touches a disjoint set of files/components — i.e. it is genuinely independent enough that isolating its history is worth the extra merge-back step `sdd-flow-tdd` will do for it.
+   - Write it:
+
+     ```bash
+     python3 "${CLAUDE_PLUGIN_ROOT}/scripts/set-task-map.py" "$n" \
+       --task "T1: <title> (branch: shared; depends on: none)" \
+       --task "T2: <title> (branch: dedicated:sdd/<n>-<task-slug>; depends on: T1)"
+     ```
+
+     Repeat `--task` once per task, in declaration order — `depends on` may only name an **earlier** `--task`'s id. The script refuses a shape error (duplicate id, bad branch field, a forward reference) before any `gh` call, refuses unless the body has at most one `## Task Map` heading and exactly one `## Open decisions` heading, inserts the section right before `## Open decisions` if none exists yet (or replaces an existing one wholesale, for a "Request changes" repeat), re-reads the issue afterward, and exits non-zero if it does not match what was written. A non-zero exit means stop. Do not retry blindly. Report the failure.
+   - Ask **one** approval question, the same pattern as the plan's own approval:
+
+     ```bash
+     python3 "${CLAUDE_PLUGIN_ROOT}/scripts/add-open-decision.py" "$n" --question "Approve this task split? (tasks <k>)"
+     ```
+
+     Take `k` one above the highest `k` present in lines of the form `Approve this task split? (tasks <k>)`, and 1 for a first split. Ask the user exactly that question, showing the task table in the question text (this block is not shown specially by the orchestrator, unlike the final plan approval — put the table in the `NEEDS_INPUT` itself). Under the `sdd` orchestrator, end your turn with a `NEEDS_INPUT` for it.
+   - `Request changes` → redraft the task list from this same step 5 with the requested change, and ask again with the next `k`. `Approve` → check the line off:
+
+     ```bash
+     python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check-open-decision.py" "$n" --question "Approve this task split? (tasks <k>)" --resolved-as "approved"
+     ```
+
+     Then continue straight to the ADR check.
+6. The Task Map does **not** go through pm/tech-lead/qa Plan Review (step 6) — it gets its own direct user decision instead, the same way an ADR-worthy decision already bypasses Plan Review. `sdd-flow-tdd` creates the real sub-issues from the Task Map later, one at a time in dependency order, and links/checks each task's line as it goes (`link-task.py`/`check-task.py`). `sdd-flow-reconcile` and `sdd-flow-pr-validate` both refuse to let the stage advance past `implementing` until `validate-tasks.py` confirms every task is closed and, for a dedicated branch, merged back — see `sdd-flow-validate-tasks`.
 
 ## ADR check
 
@@ -87,3 +126,6 @@ Runs at **every tier**, unconditionally — not gated by any tier-profile flag. 
 - Batching every ADR-worthy decision in the plan into one question at the end instead of asking once per decision as it comes up.
 - Writing or amending `## Plan` by hand with `perl`/`sed` instead of `set-plan.py`. A hand edit can silently corrupt non-ASCII characters elsewhere in the body, and skips the exactly-one-heading precondition and the re-read verification.
 - Running the build gate here. Nothing executable changed except, possibly, a new ADR markdown file — there is no code or test for a build gate to check yet.
+- Confusing the Size/split gate with `sdd-flow-intent`'s complexity gate. This one never creates a second main issue, worktree or spec file — it stays inside the one already settled and only shapes how `sdd-flow-tdd` breaks the implementation into sub-tasks.
+- Guessing a task's `depends on` instead of reading it off the plan's own stated order or data flow, or defaulting every task to `dedicated` "for isolation" — `shared` is the default; propose `dedicated` only for a task with no dependency edge to or from any other open task and a disjoint file set.
+- Routing the Task Map approval through Plan Review, or batching it with the final `Approve the plan?` question, instead of its own direct `NEEDS_INPUT` before the ADR check.

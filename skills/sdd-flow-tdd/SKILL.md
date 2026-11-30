@@ -83,8 +83,8 @@ This is the fast path that keeps a mechanical, zero-ambiguity batch (e.g. "split
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/list-sub-issues.py" "$n"
    ```
 
-   If there are **no** sub-issues yet (empty output), create them with the create+nest command above. If the project's BDD feature files hold `@wip` scenarios, make one sub-issue per group of `@wip` scenarios, and name them with `--scenario`. Otherwise, make one per unbuilt piece of the section's **Decisions** / **Architecture**.
-3. Take the next **open** sub-issue from that list. Call its number `$child`. (The `## Creating a sub-issue` helper also sets `$child` when it makes a new one.)
+   If there are **no** sub-issues yet (empty output): when the main issue has a `## Task Map` (`sdd-flow-plan`'s size/split gate split this plan into sub-tasks), create and link **all** of its sub-issues now, in the Task Map's declared order — see **Task Map mode** below. Otherwise, if the project's BDD feature files hold `@wip` scenarios, make one sub-issue per group of `@wip` scenarios, and name them with `--scenario`. Otherwise, make one per unbuilt piece of the section's **Decisions** / **Architecture**. Either way, step 2 creates the **whole batch** up front; steps 3 onward then loop over it one at a time.
+3. Take the next **open** sub-issue to work. In Task Map mode, that is the next OPEN one, in the Task Map's declared order, whose task has every `depends on` id already checked off — not simply "first in the list," since every task's sub-issue already exists from step 2 but a dependent one isn't ready to start until its blocker has closed. Outside Task Map mode, it's just the next open one in the list. Call its number `$child`. (The `## Creating a sub-issue` helper also sets `$child` when it makes a new one.) In **Task Map mode**, before any of steps 4-8: if that task has a `dedicated:<name>` branch, `git checkout -b <name>` off the current feature-branch tip first, and do steps 4-8 on that branch. A `shared`-branch task needs no checkout — steps 4-8 run on the feature branch exactly as for a non-split feature.
 4. Classify it trivial or significant per the table above. If it is significant, present the choice and its trade-off to the user. Wait for their answer before you write any code for it. Also append the question to the main issue's `## Open decisions` block so a cleared session sees it:
 
    ```bash
@@ -104,8 +104,31 @@ This is the fast path that keeps a mechanical, zero-ambiguity batch (e.g. "split
    - Make it a separate commit, `refactor: <description> (#<child>)`, never folded into the `feat:`/`fix:` commit.
    - Rerun the build gate on the clean tree after it, exactly as above. A refactor that breaks a test fails the gate here, before it ever reaches review — fix it or revert the refactor commit, don't carry a red gate into step 9.
    - The refactor commit is part of what step 9's code review sees: it is not a way to make a change that review skips.
-9. Get the commits of the sub-issue reviewed (see **Code review**). The project may have a new public item check (for example `scripts/check_pub_items.py --issue "$n"`). If so, run it before the close. On exit 1, report each printed `UNRESOLVED` item. Keep the sub-issue open until a checked `- [x]` line in `## Open decisions` resolves each one. Then close it with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/close-sub-issue.py" "$n" "$child"`. The script refuses unless the tree is clean, a gate marker matches `HEAD^{tree}`, and, when the project's `security_commands` is non-empty, a security marker matches `HEAD^{tree}` too. Unless the sub-issue has `sdd:no-red-green`, it also needs a `test:` commit before a `feat:` or `fix:` commit for `(#<child>)`. A non-zero exit means the sub-issue is still open. Its message gives the reason. Correct the cause, for example with a new gate run. Never close it another way. Under the SDD agents, a hook denies a raw issue close.
+
+   **Merge back (Task Map mode, dedicated-branch task only).** Right after this step's gate passes on the dedicated branch — before step 9's code review:
+
+   ```bash
+   git checkout "sdd/$n-<slug>" && git merge --no-ff <dedicated branch name>
+   ```
+
+   Never squash or rebase the merge: `validate-tasks.py` later confirms the branch is merged by checking it is an ancestor of the feature branch tip, which only `--no-ff` preserves. A conflict here is not yours to resolve silently — stop and report it to the user. After a clean merge, the feature branch tip is a new tree, so **rerun the build gate** (and, if configured, the security runner) on it before continuing — the gate marker from the dedicated branch does not cover this new merge-commit tree. Only then does step 9 run, against the feature branch, exactly as written below (its own checks — clean tree, gate marker, red-before-green over `base...HEAD` — all still pass: `--no-ff` keeps every individual commit of the task reachable from `HEAD`).
+9. Get the commits of the sub-issue reviewed (see **Code review**). The project may have a new public item check (for example `scripts/check_pub_items.py --issue "$n"`). If so, run it before the close. On exit 1, report each printed `UNRESOLVED` item. Keep the sub-issue open until a checked `- [x]` line in `## Open decisions` resolves each one. Then close it with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/close-sub-issue.py" "$n" "$child"`. The script refuses unless the tree is clean, a gate marker matches `HEAD^{tree}`, and, when the project's `security_commands` is non-empty, a security marker matches `HEAD^{tree}` too. Unless the sub-issue has `sdd:no-red-green`, it also needs a `test:` commit before a `feat:` or `fix:` commit for `(#<child>)`. A non-zero exit means the sub-issue is still open. Its message gives the reason. Correct the cause, for example with a new gate run. Never close it another way. Under the SDD agents, a hook denies a raw issue close. **In Task Map mode**, right after a successful close: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check-task.py" "$n" --task <task id>` to check off that task's line. A non-zero exit means stop and report it — the sub-issue is already closed, but the Task Map would misreport it as still open to `validate-tasks.py`.
 10. Repeat from step 3 until every sub-issue is closed, or until reconcile finds something new to add. **Session budget:** if context is past ~150k tokens when a sub-issue closes, do not start the next sub-issue. Instead, run `sdd-flow-reconcile`. After it, hand off to a fresh session. Never stop mid-sub-issue for this.
+
+## Task Map mode
+
+When the main issue has a `## Task Map` (written by `sdd-flow-plan`'s size/split gate), sub-issues come **from it** instead of from `@wip` scenario groups or Decisions bullets. Creation is a single batch, exactly like step 2's normal case — dependency order governs only which one gets *worked* first (step 3), not when each one's sub-issue is *created*.
+
+1. List the tasks: read the `## Task Map` block directly from `gh issue view "$n" --json body` — between its heading and the next heading or `<!-- sdd:end -->` — and parse its `- [ ]`/`- [x] T<n>: <title> (branch: ...; depends on: ...; sub-issue: ...)` lines.
+2. For every task, in the block's declared order, create and nest its sub-issue with the **Creating a sub-issue** command above, titled from the task's own title, then link it:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/link-task.py" "$n" --task <task id> --sub-issue "$child"
+   ```
+
+   A non-zero exit means the link did not land. Stop. Do not retry blindly. Report the failure. Every task ends this step with an open, linked sub-issue — none are worked yet.
+3. Continue at step 3 of the main **Steps** above. Its dependency-respecting pick is what actually enforces the Task Map's order; nothing here needs to re-check it at creation time, since every task's `depends on` already names only earlier-declared ids (no task can depend on one created after it).
+4. A `shared`-branch task's sub-issue is worked exactly like any non-split feature's sub-issue once picked — nothing else about Task Map mode applies to it. A `dedicated:<name>` task gets the checkout/merge-back handling the main **Steps** describe (step 3's checkout note, the merge-back sub-step after step 8).
 
 ## Code review
 
@@ -128,3 +151,7 @@ Only under the `sdd` orchestrator: when your dispatch prompt gives a `NEEDS_CODE
 - Committing the test and the code together. Then no `test:` commit comes before the `feat:` commit, and `close-sub-issue.py` refuses the close.
 - Building a piece with no `sdd:task` sub-issue to track it. Create the sub-issue first, nested under the main issue (step 2), so `sdd-flow-reconcile` and `sdd-flow-pr-validate` can see the work.
 - Rewriting an issue body by hand with `perl -0pe` or `sed`. Depending on locale, either can silently corrupt non-ASCII characters elsewhere in the text. Use the step 4 script instead: it edits UTF-8 explicitly and verifies the read-back.
+- In Task Map mode, starting work (step 3's branch checkout and step 4 onward) on a task before every one of its `depends on` tasks is checked off — that's working out of the dependency order the plan recorded, even though every task's sub-issue already exists from the step-2 batch creation.
+- Merging a dedicated branch back with squash or rebase instead of `git merge --no-ff`. `validate-tasks.py` confirms a merge by ancestor check; only `--no-ff` keeps that reliable.
+- Closing a Task Map sub-issue without running `check-task.py` right after. The sub-issue is correctly closed, but `validate-tasks.py` (and so `sdd-flow-reconcile`/`sdd-flow-pr-validate`) still sees that task as not done.
+- Running the dedicated branch's code review before merging it back. Merge first, re-run the build gate on the feature branch, then review — never ask the orchestrator to review a branch that isn't the feature branch.
