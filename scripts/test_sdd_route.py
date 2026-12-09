@@ -69,6 +69,20 @@ class Stops(Run):
     def test_not_sdd_beats_closed(self):
         self.assertRoute("route: stop   reason: not-sdd", state="CLOSED", labels=[])
 
+    def test_follow_up_without_feature_routes_to_follow_up(self):
+        self.assertRoute("route: follow-up", labels=["sdd:follow-up"], block=False)
+
+    def test_closed_follow_up_stops(self):
+        self.assertRoute("route: stop   reason: closed", labels=["sdd:follow-up"],
+                         state="CLOSED", block=False)
+
+    def test_feature_beats_follow_up(self):
+        self.assertRoute("route: stage-2", labels=["sdd:follow-up", "sdd:feature",
+                                                    "sdd:stage:plan-approved"])
+
+    def test_follow_up_does_not_read_block(self):
+        self.assertRoute("route: follow-up", labels=["sdd:follow-up"], block=False)
+
     def test_stage_label_count_stops(self):
         self.assertRoute("route: stop   reason: stage-label", stage=None)
         self.assertRoute("route: stop   reason: stage-label",

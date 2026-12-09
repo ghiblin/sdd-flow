@@ -1,5 +1,9 @@
 # Release notes
 
+## v0.4.0 (2026-12-09)
+
+- Resuming `sdd-flow` on an `sdd:follow-up` issue (a reviewer finding deferred by `create-follow-up.py`) no longer just stops with `not-sdd`. `sdd_route.py` now routes it to a fresh `sdd-flow-intent` pass, seeded with the follow-up's title and finding text as the intent — the normal Challenge loop, DDD check, complexity gate and tier classification all still run, including the usual split override if the finding covers more than one independent piece. A new `close-follow-up.py` comments `Refined into #<new issue(s)>` on the follow-up and closes it once the new main issue(s) exist, so the two stay cross-linked on GitHub ([#27](https://github.com/ghiblin/sdd-flow/issues/27)).
+
 ## v0.2.4 (2026-11-20)
 
 - Round 2 of Plan review and Spec review now re-dispatches only the reviewer role(s) that had a blocking finding in round 1, instead of the full tier-scoped panel read fresh from `get-tier-profile` each round. A role that gave round 1 a clean bill is reviewing a diff that is, by construction, a fix for someone else's finding, so it's skipped on the re-review. Roughly halves reviewer subagent calls on a multi-round plan/spec review loop (the common case being 1-2 roles out of 3 flagging something) ([#23](https://github.com/ghiblin/sdd-flow/issues/23)).

@@ -120,6 +120,8 @@ def route(issue: str, after_sweep: bool) -> str:
     except (KeyError, TypeError) as exc:
         raise ToolError(f"cannot parse gh output: {exc}") from exc
     if "sdd:feature" not in names:
+        if "sdd:follow-up" in names:
+            return "route: stop   reason: closed" if state != "OPEN" else "route: follow-up"
         return "route: stop   reason: not-sdd"
     if state != "OPEN":
         return "route: stop   reason: closed"
