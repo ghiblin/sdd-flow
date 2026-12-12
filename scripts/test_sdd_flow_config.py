@@ -44,6 +44,13 @@ class NoConfigFile(unittest.TestCase):
         self.assertEqual(t2["plan_review_roles"], ["pm", "tech-lead", "qa"])
         self.assertEqual(t2["code_review_rounds"], 2)
 
+    def test_default_agent_effort_escalates_one_level_per_tier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = sdd_flow_config.load(tmp)
+        self.assertEqual(sdd_flow_config.tier_profile(cfg, 0)["agent_effort"], "low")
+        self.assertEqual(sdd_flow_config.tier_profile(cfg, 1)["agent_effort"], "medium")
+        self.assertEqual(sdd_flow_config.tier_profile(cfg, 2)["agent_effort"], "high")
+
 
 class ConfigFile(unittest.TestCase):
     def write(self, tmp, text):
@@ -87,6 +94,21 @@ class ConfigFile(unittest.TestCase):
         t1 = sdd_flow_config.tier_profile(cfg, 1)
         self.assertEqual(t1["plan_review_roles"], [])
         self.assertEqual(t1["spec_review_roles"], ["tech-lead"])  # untouched default
+
+    def test_an_overridden_agent_effort_merges_over_its_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "---\ntiers:\n  profiles:\n    0: { agent_effort: medium }\n---\n")
+            cfg = sdd_flow_config.load(tmp)
+        t0 = sdd_flow_config.tier_profile(cfg, 0)
+        self.assertEqual(t0["agent_effort"], "medium")
+        self.assertTrue(t0["batch_mode"])  # untouched default
+
+    def test_an_unrecognized_agent_effort_is_a_hard_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "---\ntiers:\n  profiles:\n    1: { agent_effort: extreme }\n---\n")
+            with self.assertRaises(sdd_flow_config.ConfigError) as ctx:
+                sdd_flow_config.load(tmp)
+        self.assertIn("extreme", str(ctx.exception))
 
     def test_an_unimplemented_state_backend_is_a_hard_error_naming_the_issue(self):
         with tempfile.TemporaryDirectory() as tmp:

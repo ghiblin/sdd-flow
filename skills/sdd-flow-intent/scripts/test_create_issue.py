@@ -77,12 +77,50 @@ class CreateIssue(unittest.TestCase):
             "**Worktree:** .claude/worktrees/add-router\n"
             "**Branch:** sdd/5-add-router\n"
             "**Spec files:** docs/specs/crates/dietpal-agent.md, docs/specs/server/chat-api.md\n"
+            "## Why\n"
+            "_none_\n"
+            "## Rules\n"
+            "_none_\n"
+            "## Definition of done\n"
+            "_none_\n"
             "## Plan\n"
             "_not yet planned_\n"
             "## Open decisions\n"
             "- [ ] Which trait?\n"
             "<!-- sdd:end -->\n",
         )
+
+    def test_why_rules_and_done_render_under_their_own_headings(self):
+        gh = FakeGh(number=5)
+        create_issue.run_gh = gh
+        create_issue.create_issue(
+            slug="add-router",
+            intent="Add a router",
+            spec_files=["docs/specs/crates/dietpal-agent.md"],
+            decisions=[],
+            why="Requests currently fan out ad hoc; routing centralizes that.",
+            rules=["Don't touch the auth middleware", "Reuse the existing trait"],
+            done=["All existing tests pass", "A new route can be added with one trait impl"],
+        )
+        self.assertIn(
+            "## Why\nRequests currently fan out ad hoc; routing centralizes that.\n"
+            "## Rules\n- Don't touch the auth middleware\n- Reuse the existing trait\n"
+            "## Definition of done\n- All existing tests pass\n"
+            "- A new route can be added with one trait impl\n"
+            "## Plan\n",
+            gh.body,
+        )
+
+    def test_why_rule_or_done_with_a_newline_is_refused_before_any_gh_call(self):
+        gh = FakeGh()
+        create_issue.run_gh = gh
+        with self.assertRaises(SystemExit):
+            create_issue.create_issue("add-router", "i", ["a.md"], [], why="line one\nline two")
+        with self.assertRaises(SystemExit):
+            create_issue.create_issue("add-router", "i", ["a.md"], [], rules=["ok\nnot ok"])
+        with self.assertRaises(SystemExit):
+            create_issue.create_issue("add-router", "i", ["a.md"], [], done=["ok\nnot ok"])
+        self.assertEqual(gh.calls, [])
 
     def test_resolved_decisions_render_before_open_ones_as_checked_lines(self):
         gh = FakeGh(number=5)
@@ -99,11 +137,10 @@ class CreateIssue(unittest.TestCase):
             gh.body,
         )
 
-    def test_resolved_decisions_alone_skip_the_none_placeholder(self):
+    def test_resolved_decisions_alone_skip_the_none_placeholder_in_open_decisions(self):
         gh = FakeGh(number=5)
         self.run_script(gh, resolved_decisions=["Settled already? -> yes"])
         self.assertIn("## Open decisions\n- [x] Settled already? → yes\n<!-- sdd:end -->\n", gh.body)
-        self.assertNotIn("_none_", gh.body)
 
     def test_a_resolved_decision_without_the_separator_is_refused_before_any_gh_call(self):
         gh = FakeGh()
@@ -263,6 +300,30 @@ class Cli(unittest.TestCase):
         self.assertEqual(out.getvalue().strip(), "9")
         self.assertIn("- [ ] Q1?\n- [ ] Q2?\n", gh.body)
         self.assertIn("**Spec files:** docs/specs/domain/patient.md, docs/specs/domain/task.md\n", gh.body)
+
+    def test_why_rule_and_done_flags_render_their_sections(self):
+        gh = FakeGh(number=9)
+        create_issue.run_gh = gh
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            create_issue.main(
+                [
+                    "--slug", "x-y",
+                    "--intent", "do it",
+                    "--spec-file", "docs/specs/domain/patient.md",
+                    "--why", "Because the current flow breaks on X",
+                    "--rule", "Don't touch module Y",
+                    "--rule", "Keep the public API stable",
+                    "--done", "The new path has a test",
+                ]
+            )
+        self.assertEqual(out.getvalue().strip(), "9")
+        self.assertIn("## Why\nBecause the current flow breaks on X\n", gh.body)
+        self.assertIn("## Rules\n- Don't touch module Y\n- Keep the public API stable\n", gh.body)
+        self.assertIn("## Definition of done\n- The new path has a test\n", gh.body)
 
     def test_resolved_decision_flag_renders_a_checked_line(self):
         gh = FakeGh(number=9)

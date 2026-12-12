@@ -4,6 +4,12 @@
 **Worktree:** .claude/worktrees/${slug}
 **Branch:** sdd/${number}-${slug}
 **Spec files:** ${spec_files}
+## Why
+${why}
+## Rules
+${rules}
+## Definition of done
+${done}
 ## Plan
 _not yet planned_
 ## Open decisions

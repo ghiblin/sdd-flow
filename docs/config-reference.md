@@ -8,9 +8,9 @@ state_backend: github-issues
 tiers:
   classification: auto
   profiles:
-    0: { plan_review_roles: [], spec_review_roles: [], code_review_rounds: 1, gherkin_required: false, batch_mode: true, refactor_step: false }
-    1: { plan_review_roles: [tech-lead], spec_review_roles: [tech-lead], code_review_rounds: 1, gherkin_required: false, batch_mode: false, refactor_step: true }
-    2: { plan_review_roles: [pm, tech-lead, qa], spec_review_roles: [pm, tech-lead, qa], code_review_rounds: 2, gherkin_required: true, batch_mode: false, refactor_step: true }
+    0: { plan_review_roles: [], spec_review_roles: [], code_review_rounds: 1, gherkin_required: false, batch_mode: true, refactor_step: false, agent_effort: low }
+    1: { plan_review_roles: [tech-lead], spec_review_roles: [tech-lead], code_review_rounds: 1, gherkin_required: false, batch_mode: false, refactor_step: true, agent_effort: medium }
+    2: { plan_review_roles: [pm, tech-lead, qa], spec_review_roles: [pm, tech-lead, qa], code_review_rounds: 2, gherkin_required: true, batch_mode: false, refactor_step: true, agent_effort: high }
 notifications:
   desktop: false
   push: false
@@ -33,6 +33,7 @@ security_commands: []
 | `tiers.profiles.<0\|1\|2>.gherkin_required` | see table above | Whether `sdd-flow-draft` must write `@wip` BDD scenarios for this tier. |
 | `tiers.profiles.<0\|1\|2>.batch_mode` | see table above | `true` (Tier 0 only by default): the whole intent is one unit — no per-file sub-issues, no red/green cycle. |
 | `tiers.profiles.<0\|1\|2>.refactor_step` | see table above | Whether the implementer may make a discretionary refactor commit after green (Tiers 1/2; meaningless at Tier 0, which has no red/green to refactor after). |
+| `tiers.profiles.<0\|1\|2>.agent_effort` | see table above | The Agent tool's `effort` for every stage subagent dispatched on an issue at this tier, once its tier is known (from `sdd-flow-plan` onward — `sdd-flow-intent`'s own first dispatch has no tier yet, so it runs at the model's default effort). One of `low`/`medium`/`high`/`xhigh`/`max`; matches a mechanical Tier 0 batch to less reasoning than a Tier 2 feature, instead of spending the same budget on both. |
 | `notifications.desktop` | `false` | Run an `osascript` desktop notification on every `Notify` event. Off by default — this is an environment convenience (started life as one user's macOS/VS Code workaround for Claude Code's own notifications not reaching the desktop), not core to the workflow. |
 | `notifications.push` | `false` | Call `PushNotification` on every `Notify` event (reaches a phone only while Remote Control is connected). |
 | `worktree.enabled` | `true` | Whether each feature gets its own `.claude/worktrees/<slug>` worktree. There is no implemented alternative yet — see below. |

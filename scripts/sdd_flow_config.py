@@ -46,6 +46,10 @@ IMPLEMENTED: dict[str, dict[str, str | None]] = {
     },
 }
 
+# The Agent tool's own `effort` enum — not an IMPLEMENTED-style "not built yet" registry,
+# just the set of values the tool actually accepts.
+EFFORT_LEVELS = {"low", "medium", "high", "xhigh", "max"}
+
 DEFAULT_PROFILES: dict[int, dict[str, Any]] = {
     0: {
         "plan_review_roles": [],
@@ -54,6 +58,7 @@ DEFAULT_PROFILES: dict[int, dict[str, Any]] = {
         "gherkin_required": False,
         "batch_mode": True,
         "refactor_step": False,
+        "agent_effort": "low",
     },
     1: {
         "plan_review_roles": ["tech-lead"],
@@ -62,6 +67,7 @@ DEFAULT_PROFILES: dict[int, dict[str, Any]] = {
         "gherkin_required": False,
         "batch_mode": False,
         "refactor_step": True,
+        "agent_effort": "medium",
     },
     2: {
         "plan_review_roles": ["pm", "tech-lead", "qa"],
@@ -70,6 +76,7 @@ DEFAULT_PROFILES: dict[int, dict[str, Any]] = {
         "gherkin_required": True,
         "batch_mode": False,
         "refactor_step": True,
+        "agent_effort": "high",
     },
 }
 
@@ -227,6 +234,13 @@ def _validate(cfg: dict[str, Any]) -> None:
     choices = IMPLEMENTED["tiers.classification"]
     if classification not in choices:
         raise ConfigError(f"tiers.classification: {classification!r} is not a recognized value")
+    for tier, profile in cfg.get("tiers", {}).get("profiles", {}).items():
+        effort = profile.get("agent_effort")
+        if effort is not None and effort not in EFFORT_LEVELS:
+            raise ConfigError(
+                f"tiers.profiles.{tier}.agent_effort: {effort!r} is not a recognized effort level — "
+                f"use one of: {', '.join(sorted(EFFORT_LEVELS))}."
+            )
 
 
 def _normalize_profile_keys(parsed: dict[str, Any]) -> None:

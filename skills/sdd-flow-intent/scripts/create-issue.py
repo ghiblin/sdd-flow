@@ -4,6 +4,8 @@
 Usage:
   create-issue.py --slug <kebab-slug> --intent "<one/two sentences>" \
       --spec-file docs/specs/<topic>/<file>.md [--spec-file ...] \
+      [--why "<the problem/motivation>"] \
+      [--rule "<a constraint or guardrail>" ...] [--done "<a verification criterion>" ...] \
       [--decision "<question>" ...] [--resolved-decision "<question> -> <resolution>" ...] \
       [--tier {0,1,2}]
 
@@ -11,6 +13,18 @@ Creates the issue with the `sdd:feature` and `sdd:stage:planning` labels
 (plus `sdd:tier:<n>` when `--tier` is given — the tier the user confirmed for
 the sdd-flow tier_classifier.py proposal), then rewrites the whole body once
 with the real number in `**Branch:**`.
+
+The issue body is the 4-part intent framework ("How the Top 1% Use Claude",
+Anthropic's own published usage study): **What** is `--intent` itself (the
+existing single-line `**Intent:**` field — no separate flag, since restating
+it under a new heading would only duplicate it); **Why** is `--why`; **Rules**
+is the repeatable `--rule` bullets; **Definition of done** is the repeatable
+`--done` bullets. Each of the three new fields is optional and renders
+`_none_` when omitted, the same honest-placeholder convention `## Open
+decisions` and `## Plan` already use — but `sdd-flow-intent`'s own Challenge
+loop is expected to always have something for Why and Definition of done by
+the time it calls this script; only Rules may legitimately be `_none_` for an
+intent with no constraint beyond the obvious.
 
 `--decision` adds an open (unchecked) question. `--resolved-decision` adds a
 question already settled by the intent's Challenge loop, in the exact
@@ -21,7 +35,8 @@ real arrow.
 
 Re-reads the issue and exits non-zero if the body or labels do not match; any
 failure after the issue exists names it, so it is fixed rather than duplicated.
-Intent, spec files and decisions must each be a single line.
+Intent, why, spec files, rules, done criteria and decisions must each be a
+single line.
 """
 from __future__ import annotations
 
@@ -64,6 +79,10 @@ def _parse_resolved(raw: str) -> tuple[str, str]:
     return new_question_text(question), single_line(resolution, "resolution")
 
 
+def _bullets(items: list[str]) -> str:
+    return "\n".join(f"- {i}" for i in items) if items else "_none_"
+
+
 def render(
     slug: str,
     intent: str,
@@ -71,6 +90,9 @@ def render(
     decisions: list[str],
     resolved_decisions: list[str],
     number: str,
+    why: str = "",
+    rules: list[str] | None = None,
+    done: list[str] | None = None,
 ) -> str:
     resolved_lines = [resolved(*_parse_resolved(r)) for r in resolved_decisions]
     open_lines = [f"- [ ] {d}" for d in decisions]
@@ -80,6 +102,9 @@ def render(
         slug=slug,
         number=number,
         spec_files=", ".join(spec_files),
+        why=why.strip() or "_none_",
+        rules=_bullets(rules or []),
+        done=_bullets(done or []),
         decisions="\n".join(lines),
     )
 
@@ -91,21 +116,32 @@ def create_issue(
     decisions: list[str],
     resolved_decisions: list[str] | None = None,
     tier: int | None = None,
+    why: str = "",
+    rules: list[str] | None = None,
+    done: list[str] | None = None,
 ) -> int:
     resolved_decisions = resolved_decisions or []
+    rules = rules or []
+    done = done or []
     if not SLUG_RE.match(slug):
         raise SystemExit(f"slug '{slug}' is not kebab-case")
     if not intent.strip() or not spec_files:
         raise SystemExit("refusing to create an issue without an intent and spec files")
+    for text in [intent, why, *spec_files, *decisions, *rules, *done]:
+        if "\n" in text.strip():
+            raise SystemExit(f"each intent, why, spec file, rule, done criterion and decision must be one line: {text!r}")
     for text in [intent, *spec_files, *decisions]:
-        if not text.strip() or "\n" in text.strip():
+        if not text.strip():
             raise SystemExit(f"each intent, spec file and decision must be one non-empty line: {text!r}")
     for raw in resolved_decisions:
         if "\n" in raw.strip():
             raise SystemExit(f"each resolved decision must be one non-empty line: {raw!r}")
     intent = intent.strip()
+    why = why.strip()
     spec_files = [f.strip() for f in spec_files]
     decisions = [d.strip() for d in decisions]
+    rules = [r.strip() for r in rules]
+    done = [d.strip() for d in done]
     resolved_decisions = [r.strip() for r in resolved_decisions]
     for raw in resolved_decisions:  # validate shape up front, before anything is created
         _parse_resolved(raw)
@@ -114,7 +150,7 @@ def create_issue(
         raise SystemExit(f"tier must be 0, 1 or 2, got {tier!r}")
     labels = [*LABELS, f"sdd:tier:{tier}"] if tier is not None else LABELS
 
-    draft = render(slug, intent, spec_files, decisions, resolved_decisions, number="<issue-number>")
+    draft = render(slug, intent, spec_files, decisions, resolved_decisions, number="<issue-number>", why=why, rules=rules, done=done)
     label_args = [a for label in labels for a in ("--label", label)]
     url = run_gh(["issue", "create", "--title", slug, *label_args, "--body-file", "-"], stdin=draft)
     match = re.search(r"/issues/(\d+)\s*$", url)
@@ -125,7 +161,7 @@ def create_issue(
         )
     number = match.group(1)
 
-    body = render(slug, intent, spec_files, decisions, resolved_decisions, number=number)
+    body = render(slug, intent, spec_files, decisions, resolved_decisions, number=number, why=why, rules=rules, done=done)
     try:
         run_gh(["issue", "edit", number, "--body-file", "-"], stdin=body)
     except SystemExit as err:
@@ -157,6 +193,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--slug", required=True)
     parser.add_argument("--intent", required=True)
     parser.add_argument("--spec-file", action="append", required=True, dest="spec_files")
+    parser.add_argument("--why", default="")
+    parser.add_argument("--rule", action="append", default=[], dest="rules")
+    parser.add_argument("--done", action="append", default=[], dest="done")
     parser.add_argument("--decision", action="append", default=[], dest="decisions")
     parser.add_argument(
         "--resolved-decision", action="append", default=[], dest="resolved_decisions"
@@ -171,6 +210,9 @@ def main(argv: list[str] | None = None) -> None:
             args.decisions,
             args.resolved_decisions,
             args.tier,
+            args.why,
+            args.rules,
+            args.done,
         )
     )
 

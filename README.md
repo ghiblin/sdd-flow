@@ -21,7 +21,7 @@ Classification happens once per intent (and once per split-off piece, if `sdd-fl
 ## What's kept from a traditional heavyweight SDD setup, and why
 
 - **GitHub issue as a resumable state machine.** A long-running, multi-session feature needs to survive a session dying mid-way. Stage labels (`sdd:stage:*`) and a tier label (`sdd:tier:*`) on the main issue carry that state.
-- **Worktree-per-feature.** Keeps `main` clean regardless of tier; cheap enough to apply everywhere.
+- **Worktree-per-feature.** Keeps `main` clean regardless of tier; cheap enough to apply everywhere. Enforced mechanically, not just by instruction: the `sdd_worktree_guard.py` hook denies a stage subagent's write (`Edit`/`Write`/a Bash write command) whose effective location is the main checkout rather than a linked worktree.
 - **The hard build-gate check before closing work.** `close-sub-issue.py` and the `sdd_gate_guard.py` hook refuse to close a sub-issue or mark a stage complete/verified without a fresh, clean-tree, passing build-gate run — on real project code, every tier. This is not the thing that was overcomplicated; the ceremony *around* deciding whether a change needed a 3-reviewer spec debate was.
 - **The planner/reviewer separation.** An implementer never judges its own code; a spec writer never judges its own spec. Kept at every tier — just with fewer roles at the lighter tiers.
 - **Red → green → optional refactor.** The classic third TDD step, discretionary and gated by a rerun of the build gate so a refactor that breaks something is caught before review, not after.
@@ -33,6 +33,8 @@ Classification happens once per intent (and once per split-off piece, if `sdd-fl
 - One shared `scripts/` and `templates/` directory instead of per-skill duplicates.
 - No gate-marker machinery applied to *this plugin's own development* — see `docs/config-reference.md` if you're extending sdd-flow itself.
 - A size/split gate in `sdd-flow-plan`: a plan wide enough to decompose into independent pieces gets offered a `## Task Map` of sub-tasks, each landing on the shared feature branch or a dedicated one of its own, with a dependency map of what blocks what and what's parallel-safe. `sdd-flow-reconcile`/`sdd-flow-pr-validate` refuse to advance the issue's stage until every task is actually done (closed, and merged back if dedicated) — also checkable standalone with `sdd-flow-validate-tasks`.
+- Tier scales reasoning effort, not just review ceremony: `tiers.profiles.<n>.agent_effort` (`low`/`medium`/`high` by default) is passed as the Agent tool's own `effort` on every stage dispatch once the tier is known, so a Tier 0 mechanical batch doesn't spend the same reasoning budget as a Tier 2 feature.
+- `sdd-flow-intent`'s Challenge loop settles the intent into an explicit **What / Why / Rules / Definition of done** structure on the main issue (`**Intent:**` is What; `## Why`, `## Rules`, `## Definition of done` are written by `create-issue.py`) — not just a sentence plus a pile of Q&A in `## Open decisions` (which still holds the full round-by-round audit trail underneath the synthesized summary).
 
 ## Installing
 
@@ -43,6 +45,8 @@ From inside the target project, on Claude Code 2.1.275 or later:
 ```
 
 (Older Claude Code: `/plugin marketplace add ghiblin/sdd-flow` then `/plugin install sdd-flow@sdd-flow-marketplace`.) Add `--scope local` to keep the install personal to you in that repo, or `--scope project` to share it via the repo's committed `.claude/settings.json`; omitting `--scope` installs for every project. This is a private repo, so `gh auth login && gh auth setup-git` must already be done once on the machine.
+
+**Side effect of installing:** the plugin ships `output-styles/concise.md` with `force-for-plugin: true`, so enabling sdd-flow forces concise output for the *whole* Claude Code session in that project — not only while the orchestrator runs — and overrides your own `/output-style` choice there. Disable the plugin, or remove/rename `output-styles/concise.md` in a local checkout, if you don't want that.
 
 Then run its `sdd-flow-init` skill once to create the GitHub labels (`sdd:*`) and record the project's source directories. Launch the orchestrator as the main session:
 
@@ -68,7 +72,8 @@ See `docs/config-reference.md` for the full key reference, including which alter
 .claude-plugin/plugin.json   plugin manifest
 agents/                      the orchestrator + its subagents (sdd-flow-*)
 skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks)
-hooks/                       sdd_gate_guard.py (hard build-gate check) + sdd_feature_guard.py (implementer can't edit feature files)
+hooks/                       sdd_gate_guard.py (hard build-gate check) + sdd_feature_guard.py (implementer can't edit feature files) + sdd_worktree_guard.py (stage subagents can't write to the main checkout)
+output-styles/               concise.md, force-for-plugin: true — concise output for the whole session whenever this plugin is enabled
 scripts/                     shared stdlib-Python helpers + their unittest suites
 templates/                   shared issue-body templates
 docs/config-reference.md     every config key, default, and tracking issue for unimplemented ones
