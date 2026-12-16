@@ -5,8 +5,16 @@ sdd:stage:verified, or if any sdd:task sub-issue is still open).
 
 The main issue number is taken from the branch name (sdd/<n>-<slug>).
 
+Takes either a worktree name (the common case, when a worktree for the
+feature is still checked out locally) or --pr <number> (when only the PR
+number is known, or the worktree was already removed) — exactly one of the
+two. With --pr, the branch is resolved from the PR itself, and the local
+worktree (if any) is found by matching branches via `git worktree list`,
+not by assuming the worktree directory name matches the branch's slug.
+
 Usage:
     scripts/merge_pr.py <worktree-name> [--dry-run] [--skip-ci-check] [--repo OWNER/REPO]
+    scripts/merge_pr.py --pr <number> [--dry-run] [--skip-ci-check] [--repo OWNER/REPO]
 """
 
 from __future__ import annotations
@@ -45,6 +53,40 @@ def issue_number_from_branch(branch: str) -> int:
     return int(match["number"])
 
 
+def find_worktree_for_branch(repo_root: Path, branch: str) -> Path | None:
+    """The local worktree checked out on `branch`, if any — found by parsing
+    `git worktree list --porcelain`, not by assuming the worktree directory
+    name matches the branch's slug (true for worktrees sdd-flow created, but
+    not guaranteed for one found only via --pr)."""
+    result = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise SystemExit(f"Could not list worktrees: {result.stderr.strip()}")
+    target_ref = f"refs/heads/{branch}"
+    current_path: Path | None = None
+    for line in result.stdout.splitlines():
+        if line.startswith("worktree "):
+            current_path = Path(line[len("worktree ") :])
+        elif line.startswith("branch ") and current_path is not None:
+            if line[len("branch ") :] == target_ref:
+                return current_path
+    return None
+
+
+def local_branch_exists(repo_root: Path, branch: str) -> bool:
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0
+
+
 def repo_root() -> Path:
     """The main checkout's root (never the plugin's own install/cache location, and never a
     worktree's own root), found via git-common-dir the same way sdd-flow-init does, so this
@@ -78,8 +120,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "worktree_name",
+        nargs="?",
         help="Name of the worktree under .claude/worktrees/ to merge and remove "
-        "(e.g. 'passwordless-auth')",
+        "(e.g. 'passwordless-auth'). Omit when passing --pr.",
+    )
+    parser.add_argument(
+        "--pr",
+        type=int,
+        help="PR number to merge, instead of a worktree name. The branch is "
+        "resolved from the PR; a matching local worktree (if any) is found "
+        "and torn down the same way. Exactly one of <worktree-name> or --pr "
+        "is required.",
     )
     parser.add_argument(
         "--repo",
@@ -100,23 +151,46 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if bool(args.worktree_name) == bool(args.pr):
+        raise SystemExit(
+            "Pass exactly one of <worktree-name> or --pr <number>."
+        )
+
     REPO_ROOT = repo_root()
-    worktree_path = REPO_ROOT / ".claude" / "worktrees" / args.worktree_name
-    if not worktree_path.exists():
-        raise SystemExit(f"Worktree not found: {worktree_path}")
 
-    branch = run(["git", "branch", "--show-current"], cwd=worktree_path)
-    if not branch:
-        raise SystemExit(f"Could not determine current branch in {worktree_path}")
-    issue_number = issue_number_from_branch(branch)
+    if args.pr:
+        repo = args.repo
+        if not repo:
+            remote_url = run(["git", "remote", "get-url", "origin"], cwd=REPO_ROOT)
+            repo = parse_owner_repo(remote_url)
+        gh_repo_flag = ["-R", repo]
 
-    repo = args.repo
-    if not repo:
-        remote_url = run(["git", "remote", "get-url", "origin"], cwd=worktree_path)
-        repo = parse_owner_repo(remote_url)
-    gh_repo_flag = ["-R", repo]
+        pr_json = run(
+            ["gh", "pr", "view", str(args.pr), *gh_repo_flag, "--json", "headRefName"],
+            cwd=REPO_ROOT,
+        )
+        branch = json.loads(pr_json)["headRefName"]
+        issue_number = issue_number_from_branch(branch)
+        worktree_path = find_worktree_for_branch(REPO_ROOT, branch)
+        worktree_label = worktree_path.name if worktree_path else "(none found locally)"
+    else:
+        worktree_path = REPO_ROOT / ".claude" / "worktrees" / args.worktree_name
+        if not worktree_path.exists():
+            raise SystemExit(f"Worktree not found: {worktree_path}")
 
-    print(f"\nMerging PR for branch '{branch}' (worktree: {args.worktree_name})")
+        branch = run(["git", "branch", "--show-current"], cwd=worktree_path)
+        if not branch:
+            raise SystemExit(f"Could not determine current branch in {worktree_path}")
+        issue_number = issue_number_from_branch(branch)
+
+        repo = args.repo
+        if not repo:
+            remote_url = run(["git", "remote", "get-url", "origin"], cwd=worktree_path)
+            repo = parse_owner_repo(remote_url)
+        gh_repo_flag = ["-R", repo]
+        worktree_label = args.worktree_name
+
+    print(f"\nMerging PR for branch '{branch}' (worktree: {worktree_label})")
     print(f"Resolved gh repo: {repo}")
     print(f"Feature main issue: #{issue_number}")
     if args.dry_run:
@@ -173,12 +247,12 @@ def main() -> None:
     # should block the merge.
     if not args.skip_ci_check:
         if args.dry_run:
-            print(f"DRY-RUN $ gh pr checks {branch} {' '.join(gh_repo_flag)}  (cwd={worktree_path})")
+            print(f"DRY-RUN $ gh pr checks {branch} {' '.join(gh_repo_flag)}  (cwd={REPO_ROOT})")
         else:
-            print(f"$ gh pr checks {branch} {' '.join(gh_repo_flag)}  (cwd={worktree_path})")
+            print(f"$ gh pr checks {branch} {' '.join(gh_repo_flag)}  (cwd={REPO_ROOT})")
             result = subprocess.run(
                 ["gh", "pr", "checks", branch, *gh_repo_flag],
-                cwd=worktree_path,
+                cwd=REPO_ROOT,
                 capture_output=True,
                 text=True,
             )
@@ -194,19 +268,25 @@ def main() -> None:
     # 2. Squash-merge + delete remote branch
     run(
         ["gh", "pr", "merge", branch, *gh_repo_flag, "--squash", "--delete-branch"],
-        cwd=worktree_path,
-        dry_run=args.dry_run,
-    )
-
-    # 3. Remove local worktree (run from repo root, not from inside it)
-    run(
-        ["git", "worktree", "remove", str(worktree_path), "--force"],
         cwd=REPO_ROOT,
         dry_run=args.dry_run,
     )
 
-    # 4. Delete local branch
-    run(["git", "branch", "-D", branch], cwd=REPO_ROOT, dry_run=args.dry_run)
+    # 3. Remove local worktree, if one was found (run from repo root, not from inside it)
+    if worktree_path:
+        run(
+            ["git", "worktree", "remove", str(worktree_path), "--force"],
+            cwd=REPO_ROOT,
+            dry_run=args.dry_run,
+        )
+    else:
+        print("(no local worktree found for this branch — skipping worktree removal)")
+
+    # 4. Delete local branch, if one exists
+    if local_branch_exists(REPO_ROOT, branch):
+        run(["git", "branch", "-D", branch], cwd=REPO_ROOT, dry_run=args.dry_run)
+    else:
+        print(f"(no local branch '{branch}' found — skipping branch delete)")
 
     # 5. Pull main
     run(["git", "checkout", "main"], cwd=REPO_ROOT, dry_run=args.dry_run)
@@ -222,7 +302,7 @@ def main() -> None:
 
     print("\nDone.")
     print(f"Branch:  {branch} deleted (local + remote)")
-    print(f"Worktree: {args.worktree_name} removed")
+    print(f"Worktree: {worktree_label} removed" if worktree_path else "Worktree: none to remove")
     print(f"Latest main commit: {latest_commit}")
     print(f"Closed feature main issue: #{issue_number}")
 
