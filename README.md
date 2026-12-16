@@ -71,7 +71,7 @@ See `docs/config-reference.md` for the full key reference, including which alter
 ```
 .claude-plugin/plugin.json   plugin manifest
 agents/                      the orchestrator + its subagents (sdd-flow-*)
-skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks)
+skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks) + sdd-flow-merge-pr (user-triggered only: squash-merge a verified PR by worktree name or `--pr <number>`, tear down its worktree/branch, close the main issue)
 hooks/                       sdd_gate_guard.py (hard build-gate check) + sdd_feature_guard.py (implementer can't edit feature files) + sdd_worktree_guard.py (stage subagents can't write to the main checkout)
 output-styles/               concise.md, force-for-plugin: true — concise output for the whole session whenever this plugin is enabled
 scripts/                     shared stdlib-Python helpers + their unittest suites
