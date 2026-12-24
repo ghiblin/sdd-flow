@@ -72,9 +72,14 @@ See `docs/config-reference.md` for the full key reference, including which alter
 .claude-plugin/plugin.json   plugin manifest
 agents/                      the orchestrator + its subagents (sdd-flow-*)
 skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks) + sdd-flow-merge-pr (user-triggered only: squash-merge a verified PR by worktree name or `--pr <number>`, tear down its worktree/branch, close the main issue)
-hooks/                       sdd_gate_guard.py (hard build-gate check) + sdd_feature_guard.py (implementer can't edit feature files) + sdd_worktree_guard.py (stage subagents can't write to the main checkout)
+hooks/                       sdd_gate_guard.py (hard build-gate check) + sdd_feature_guard.py (implementer can't edit feature files) + sdd_worktree_guard.py (stage subagents can't write to the main checkout) + agent-monitor.tsx (SDD Flow pane: which stage/implementer/reviewer subagent is running, on which model, its total tokens used and context window fill)
 output-styles/               concise.md, force-for-plugin: true — concise output for the whole session whenever this plugin is enabled
 scripts/                     shared stdlib-Python helpers + their unittest suites
 templates/                   shared issue-body templates
+types/index.d.ts             $.state contract for agent-monitor.tsx's own cumulative token counters
 docs/config-reference.md     every config key, default, and tracking issue for unimplemented ones
 ```
+
+## Agent monitor
+
+Whenever this plugin is enabled, a **SDD Flow** pane (`/sdd-flow-agents` to reopen it) tracks the orchestrator's subagents live: which stage (`sdd-flow-intent`/`plan`/`draft`/`tdd`/`reconcile`/`pr-validate`), implementer or reviewer is currently running, which model it's on, each one's total tokens used this session and its context-window fill, refreshed every two seconds. Agents outside the sdd-flow pipeline (an ad hoc `Explore`/`general-purpose` dispatch, for instance) are listed separately underneath.

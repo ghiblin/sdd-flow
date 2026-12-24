@@ -1,5 +1,9 @@
 # Release notes
 
+## v0.7.0 (2026-12-24)
+
+- New **SDD Flow** pane (`hooks/agent-monitor.tsx`, `/sdd-flow-agents` to reopen it): shows which sdd-flow stage (`intent`/`plan`/`draft`/`tdd`/`reconcile`/`pr-validate`), implementer or reviewer subagent is currently running, which model it's on, each one's total tokens used this session and its context-window fill, refreshed every two seconds. Agents the orchestrator didn't dispatch (an ad hoc `Explore`/`general-purpose` run, for instance) are grouped separately underneath instead of mixed in with the pipeline. Cumulative per-agent token totals are tracked by the plugin itself (`$.state`, a `turn.complete` hook summing each response's usage) since neither `$.agent.list()` nor `$.session.usage()` expose a running total in tokens, only the live context-window fill and a dollar cost estimate.
+
 ## v0.6.0 (2026-12-12)
 
 - New `output-styles/concise.md`, with `force-for-plugin: true`: concise output is now forced for the whole session whenever this plugin is enabled, not left as a suggestion the user has to opt into with `/output-style concise`. Deliberately broader than "only while the orchestrator runs" — Claude Code has no finer-grained scoping for a forced style than the whole plugin, so installing sdd-flow means concise output everywhere in that project, including unrelated work; confirmed with the user before shipping, since it also overrides their own `/output-style` choice.
