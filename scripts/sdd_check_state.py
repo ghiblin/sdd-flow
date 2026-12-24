@@ -3,8 +3,15 @@
 
 Usage:
   sdd_check_state.py --issue <n> --stage <intent|plan|draft|tdd|reconcile|pr-validate>
-      [--worktree <dir>] [--child <c>] [--stopped]
+      [--worktree <dir>] [--child <c>] [--stopped] [--sent-back]
       [--main-checkout <dir> --status-file <file> --main-sha <sha>]
+
+`--stopped` and `--sent-back` are valid only with `--stage pr-validate`, and not together.
+`--stopped` accepts a `pr-validate` run that leaves the label at `complete` (the user chose to
+stop mid-triage). `--sent-back` accepts one that leaves it at `implementing` (a hard blocker, or
+a "solve now" triage answer, opened new sub-issue(s) for `sdd-flow-tdd`) or, when one of those
+new sub-issues needs a spec first (`needs-spec.py` prints one), at `drafting-spec` instead. With
+neither flag, only `verified` is accepted.
 
 Exit 0 when every check passes (no output), 1 when one fails (a `FAIL <check>: expected <x>,
 found <y>` line each), 2 on a usage or tool error. Stdlib only.
@@ -53,7 +60,7 @@ def _json(raw: str) -> dict:
     return data
 
 
-def _allowed(stage: str, stopped: bool, needs_spec: bool) -> set[str]:
+def _allowed(stage: str, stopped: bool, sent_back: bool, needs_spec: bool) -> set[str]:
     if stage == "intent":
         return {"planning"}
     if stage == "plan":
@@ -64,7 +71,11 @@ def _allowed(stage: str, stopped: bool, needs_spec: bool) -> set[str]:
         return {"implementing"}
     if stage == "reconcile":
         return {"implementing", "complete"} | ({"drafting-spec"} if needs_spec else set())
-    return {"complete"} if stopped else {"verified"}
+    if stopped:
+        return {"complete"}
+    if sent_back:
+        return {"implementing"} | ({"drafting-spec"} if needs_spec else set())
+    return {"verified"}
 
 
 def check(args: argparse.Namespace) -> list[str]:
@@ -94,12 +105,13 @@ def check(args: argparse.Namespace) -> list[str]:
     if len(stages) != 1:
         fails.append(f"FAIL label-count: expected 1 sdd:stage:* label, found {len(stages)} ({', '.join(stages) or 'none'})")
     else:
-        needs = bool(run_needs_spec(issue)) if args.stage in ("draft", "reconcile") else False
+        needs_aware = args.stage in ("draft", "reconcile") or (args.stage == "pr-validate" and args.sent_back)
+        needs = bool(run_needs_spec(issue)) if needs_aware else False
         label = stages[0]
-        allowed = _allowed(args.stage, args.stopped, needs)
+        allowed = _allowed(args.stage, args.stopped, args.sent_back, needs)
         if args.stage == "draft" and needs:
             fails.append("FAIL needs-spec: expected no open sdd:needs-spec sub-issue, found one")
-        elif args.stage == "reconcile" and label == "drafting-spec" and not needs:
+        elif args.stage in ("reconcile", "pr-validate") and label == "drafting-spec" and not needs:
             fails.append("FAIL needs-spec: expected an open sdd:needs-spec sub-issue for drafting-spec, found none")
         elif label not in allowed:
             fails.append(f"FAIL stage-label: expected {' or '.join(sorted(allowed))}, found {label}")
@@ -137,6 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worktree")
     parser.add_argument("--child")
     parser.add_argument("--stopped", action="store_true")
+    parser.add_argument("--sent-back", action="store_true")
     parser.add_argument("--main-checkout")
     parser.add_argument("--status-file")
     parser.add_argument("--main-sha")
@@ -144,6 +157,10 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
         if args.stopped and args.stage != "pr-validate":
             raise ToolError("--stopped is valid only with --stage pr-validate")
+        if args.sent_back and args.stage != "pr-validate":
+            raise ToolError("--sent-back is valid only with --stage pr-validate")
+        if args.stopped and args.sent_back:
+            raise ToolError("--stopped and --sent-back are mutually exclusive")
         group = [args.main_checkout, args.status_file, args.main_sha]
         if any(group) and not all(group):
             raise ToolError("--main-checkout, --status-file and --main-sha go together")
