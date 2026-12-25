@@ -84,9 +84,9 @@ Final gate before PR: confirms the loop actually reached completion (not just "p
 
    The stage stays `complete`, not `verified` — a resume starts this skill over from step 1.
 
-   Once every finding is triaged: if at least one was **Solve now**, run the single **Sending work back for implementation** pass now — it creates one sub-issue per such finding, checks off each of their `## Open decisions` lines, writes the one Plan amendment covering all of them, sets the stage and ends the run. Do not continue to step 6 or 7 this run. With none triaged "solve now," continue to step 6.
+   Once every finding is triaged: if at least one was **Solve now**, run the single **Sending work back for implementation** pass now — it creates one sub-issue per such finding, checks off each of their `## Open decisions` lines, writes the one Plan amendment covering all of them, posts the audit trail (its own step there, covering every review and every finding here, not just the ones it sends back), sets the stage and ends the run. Do not continue to step 6 or 7 this run. With none triaged "solve now," post the audit trail now, then continue to step 6.
 
-   Post the audit trail on the main issue: `gh issue comment "$n" --body-file <file>`. Give one line per review: which review, clean or N findings. Give one line per finding: `file:line` — solve now (`#<sub-issue>`) / solve later (`#<follow-up issue>`) / ignored.
+   **Audit trail:** `gh issue comment "$n" --body-file <file>`. One line per review that ran this pass: which review, clean or N findings. One line per finding triaged above: `file:line` — solve now (`#<sub-issue>`) / solve later (`#<follow-up issue>`) / ignored.
 6. Move the issue to stage `verified`. Only reached when step 3 found no hard blocker and step 5 triaged every finding to "solve later" or "ignore" (or there were none). If the project has a merge / worktree-teardown script, it treats `verified` as its precondition. Skipping this step blocks that script:
 
    ```bash
@@ -125,7 +125,10 @@ Used by step 3 (a hard blocker — every batched item here is a `@wip` tag or a 
    ```
 
    Both are allowed straight from `complete` (where this skill always starts). It swaps the label and the `**Stage:**` line and re-reads the issue to confirm. A non-zero exit means stop. Do not retry blindly. Report the failure.
-4. End the run:
+4. Post the audit trail on the main issue: `gh issue comment "$n" --body-file <file>`. This is the only audit-trail post for this pass — step 5 does not post its own when it calls in here.
+   - **Called from step 3** (a hard blocker, before any review ran): one line per item just sent back — `file:line` — sent back (`#<sub-issue>`). No review lines; step 4's reviews never ran this pass.
+   - **Called from step 5** (after the full triage loop): one line per review from step 4 (which review, clean or N findings), then one line per finding triaged in step 5 — `file:line` — solve now (`#<sub-issue>`, the number just created above) / solve later (`#<follow-up issue>`) / ignored.
+5. End the run:
 
    ```
    DONE
