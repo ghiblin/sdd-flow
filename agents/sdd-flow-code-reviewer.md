@@ -35,12 +35,15 @@ Report each finding on its own line, in this form:
 ```
 blocking: <file:line> — <clause or rule broken> — <concrete failure scenario>
 follow-up: <file:line> — <clause or rule broken> — <concrete failure scenario>
+weak-red: <file:line> — <clause or rule broken> — <concrete failure scenario>
 ```
 
 - Start a finding with `blocking:` when it must be fixed before the stage goes on.
-- Start a finding with `follow-up:` when it can wait. The writer files it as an `sdd:follow-up` issue. In `sdd-flow-pr-validate`, the tag changes nothing: the stage fixes each finding, or the user waives it.
+- Start a finding with `follow-up:` when it can wait. The writer files it as an `sdd:follow-up` issue.
+- Start a finding with `weak-red:` only for the Red check's weak or fake red commits (a test that cannot fail, or that fails for an unrelated reason) — never for anything else.
+- In `sdd-flow-pr-validate`, these tags are only a hint for which triage answer the orchestrator recommends to the user (`blocking:` → solve now, `follow-up:` → solve later, `weak-red:` → ignore); the user still gets the final say on every finding, and neither you nor the stage fixes, files, or drops one yourselves.
 - Give the `file:line`, the clause or rule broken and a concrete failure scenario for each finding.
 - When you have no finding, report the single word `NONE`.
-- In a second round, check each prior finding first. Then review only the new commits. Do not report again a follow-up finding that the prior findings list as already filed.
+- In a second round (`sdd-flow-tdd`'s own code review only — `sdd-flow-pr-validate` never asks for one, since it never produces a fix of its own to re-check), check each prior finding first. Then review only the new commits. Do not report again a follow-up finding that the prior findings list as already filed.
 
 Report findings only. Do not fix them, and do not report style preferences as findings.

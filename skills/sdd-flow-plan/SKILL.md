@@ -5,7 +5,7 @@ description: Use when the sdd-flow-intent step has created the main issue and it
 
 # Spec-Anchored Plan
 
-**Helper paths:** most scripts this skill uses are shared across the sdd-flow plugin, at `${CLAUDE_PLUGIN_ROOT}/scripts/…`. This skill's own `set-plan.py` lives at `<base>/scripts/set-plan.py`, where `<base>` is this skill's own base directory (the path on the `Base directory for this skill:` line the skill loader prints above this text) — it is specific to this skill because no other skill rewrites the issue body's `## Plan` block.
+**Helper paths:** most scripts this skill uses are shared across the sdd-flow plugin, at `${CLAUDE_PLUGIN_ROOT}/scripts/…`. This skill's own `set-plan.py` lives at `<base>/scripts/set-plan.py`, where `<base>` is this skill's own base directory (the path on the `Base directory for this skill:` line the skill loader prints above this text) — it is specific to this skill because this is where it was first needed, not because no other skill rewrites the `## Plan` block: `sdd-flow-pr-validate` also calls it (by its path under `${CLAUDE_PLUGIN_ROOT}/skills/sdd-flow-plan/scripts/`), to record a finding it sends back for implementation.
 
 ## Overview
 

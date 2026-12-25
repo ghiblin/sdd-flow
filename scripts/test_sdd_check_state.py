@@ -91,6 +91,20 @@ class Tests(Run):
                                        labels=("sdd:stage:verified",)))
         self.assert_ok(*self.run_check(["--issue", "7", "--stage", "pr-validate", "--stopped"],
                                        labels=("sdd:stage:complete",)))
+        self.assert_ok(*self.run_check(["--issue", "7", "--stage", "pr-validate", "--sent-back"],
+                                       labels=("sdd:stage:implementing",)))
+
+    def test_pr_validate_sent_back_rejects_other_labels(self):
+        self.assert_fail(*self.run_check(["--issue", "7", "--stage", "pr-validate", "--sent-back"],
+                                         labels=("sdd:stage:verified",)))
+        self.assert_fail(*self.run_check(["--issue", "7", "--stage", "pr-validate", "--sent-back"],
+                                         labels=("sdd:stage:complete",)))
+
+    def test_pr_validate_sent_back_with_needs_spec_leaves_drafting_spec(self):
+        argv = ["--issue", "7", "--stage", "pr-validate", "--sent-back"]
+        self.assert_ok(*self.run_check(argv, labels=("sdd:stage:drafting-spec",), needs_spec=["12"]))
+        self.assert_fail(*self.run_check(argv, labels=("sdd:stage:drafting-spec",)))
+        self.assert_ok(*self.run_check(argv, labels=("sdd:stage:implementing",), needs_spec=["12"]))
 
     def test_wrong_label_fails(self):
         self.assert_fail(*self.run_check(["--issue", "7", "--stage", "tdd"],
@@ -157,6 +171,9 @@ class Tests(Run):
         self.assertEqual(self.run_check(base + ["--stage", "intent", "--main-checkout", "/m"])[0], 2)
         self.assertEqual(self.run_check(base + ["--stage", "intent", "--main-sha", "abc"])[0], 2)
         self.assertEqual(self.run_check(base + ["--stage", "intent", "--stopped"])[0], 2)
+        self.assertEqual(self.run_check(base + ["--stage", "intent", "--sent-back"])[0], 2)
+        self.assertEqual(self.run_check(base + ["--stage", "pr-validate", "--stopped", "--sent-back"],
+                                        labels=("sdd:stage:complete",))[0], 2)
         for body in ("no branch line", "**Branch:** weird"):
             self.assertEqual(self.run_check(base + ["--stage", "intent", "--worktree", "/w"],
                                             body=body)[0], 2)

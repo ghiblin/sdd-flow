@@ -1,5 +1,9 @@
 # Release notes
 
+## v0.8.0 (2026-12-24)
+
+- `sdd-flow-pr-validate` no longer fixes a finding itself. It now triages every finding — a governance violation (a `@wip` tag, a spec-lint violation) or a reviewer finding (code review, spec conformance) — and asks the user, one at a time, to **solve now** (opens an `sdd:task` sub-issue, records it in the `## Plan` block, and sends the issue back to `sdd:stage:implementing`/`drafting-spec` for `sdd-flow-tdd`), **solve later** (files an `sdd:follow-up` issue, same mechanism the old "waive" path already used), or **ignore**. `verified` is now reached only when nothing was sent back and every finding landed on "solve later" or "ignore," never by the skill committing its own fix and re-reviewing it. The old round-capped fix-and-re-review loop (steps 5's "Fresh fix subagent"/"Question after round 2") is gone along with the behavior it supported. `agents/sdd-flow.md`'s `NEEDS_REVIEWS` contract and Stages table, and `sdd_check_state.py` (new `--sent-back` flag), were updated to match.
+
 ## v0.7.0 (2026-12-24)
 
 - New **SDD Flow** pane (`hooks/agent-monitor.tsx`, `/sdd-flow-agents` to reopen it): shows which sdd-flow stage (`intent`/`plan`/`draft`/`tdd`/`reconcile`/`pr-validate`), implementer or reviewer subagent is currently running, which model it's on, each one's total tokens used this session and its context-window fill, refreshed every two seconds. Agents the orchestrator didn't dispatch (an ad hoc `Explore`/`general-purpose` run, for instance) are grouped separately underneath instead of mixed in with the pipeline. Cumulative per-agent token totals are tracked by the plugin itself (`$.state`, a `turn.complete` hook summing each response's usage) since neither `$.agent.list()` nor `$.session.usage()` expose a running total in tokens, only the live context-window fill and a dollar cost estimate.
