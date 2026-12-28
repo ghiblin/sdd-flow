@@ -18,7 +18,8 @@ file's own slug, and compares last-commit age. Prints one line per spec file:
 commit ever), `NO-HISTORY` (not yet committed), `NO-MODULE-MATCH` (no module dir
 name resembles this spec's slug, so drift can't be measured) and `STALE` (the
 matched module's source has been touched more recently than the spec by more
-than `--days`).
+than `--days`). A `git` failure for one file prints `GIT-ERROR: <message>` for
+that file alone and does not stop the rest of the scan.
 
 Exit 0 always -- this is a signal for a human to look at, not a gate; nothing
 here blocks a stage the way `sdd_gate_guard.py`'s build-gate check does.
@@ -26,6 +27,7 @@ here blocks a stage the way `sdd_gate_guard.py`'s build-gate check does.
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 import time
@@ -61,12 +63,21 @@ def module_dirs(repo_root: Path, rules_glob: str) -> list[Path]:
     return sorted({p.parent for p in repo_root.glob(rules_glob)})
 
 
+def _tokens(name: str) -> set[str]:
+    return {t for t in re.split(r"[-_]+", name.lower()) if t}
+
+
 def match_module(slug: str, dirs: list[Path]) -> Path | None:
     for d in dirs:
         if d.name == slug:
             return d
+    slug_tokens = _tokens(slug)
     for d in dirs:
-        if d.name in slug or slug in d.name:
+        dir_tokens = _tokens(d.name)
+        # Whole-token containment either way, never a raw substring test -- "ai"
+        # must not match inside "email-validator" just because "ai" sits inside
+        # the letters of "email".
+        if dir_tokens and (dir_tokens <= slug_tokens or slug_tokens <= dir_tokens):
             return d
     return None
 
@@ -129,7 +140,11 @@ def main(argv: list[str] | None = None) -> None:
         print("no spec files found under docs/specs/")
         return
     for spec_path in specs:
-        print(check_spec_file(repo_root, spec_path, dirs, args.days, now))
+        try:
+            print(check_spec_file(repo_root, spec_path, dirs, args.days, now))
+        except SystemExit as exc:
+            rel = spec_path.relative_to(repo_root)
+            print(f"{rel}\tGIT-ERROR: {exc.code}")
 
 
 if __name__ == "__main__":

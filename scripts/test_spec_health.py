@@ -2,7 +2,9 @@
 
 Run: python3 -m unittest discover -s scripts -v
 """
+import contextlib
 import importlib.util
+import io
 import pathlib
 import tempfile
 import unittest
@@ -115,6 +117,42 @@ class SpecHealth(unittest.TestCase):
         dirs = [self.repo_root / "router", self.repo_root / "router-legacy"]
         match = spec_health.match_module("router", dirs)
         self.assertEqual(match, self.repo_root / "router")
+
+    def test_match_module_requires_a_whole_token_not_a_raw_substring(self):
+        # "ai" must not match "email-validator" just because the letters "ai"
+        # happen to sit inside "email" -- a raw `in` substring test would wrongly
+        # match this; token-boundary comparison must not.
+        dirs = [self.repo_root / "ai"]
+        self.assertIsNone(spec_health.match_module("email-validator", dirs))
+
+    def test_match_module_matches_on_a_shared_whole_token(self):
+        dirs = [self.repo_root / "http-router"]
+        match = spec_health.match_module("router", dirs)
+        self.assertEqual(match, self.repo_root / "http-router")
+
+    def test_main_isolates_a_git_failure_to_its_own_file(self):
+        self._write("docs/specs/other.md", "# Other\n")
+
+        def run(args):
+            path = args[-1]
+            if path == "docs/specs/router.md":
+                raise SystemExit("git log failed (128)")
+            return str(int(NOW - 1 * DAY)) if "-1" in args else "hash0"
+
+        spec_health.run_git = run
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            spec_health.main([str(self.repo_root)])
+        lines = out.getvalue().splitlines()
+        self.assertTrue(
+            any(line.startswith("docs/specs/router.md\tGIT-ERROR") for line in lines)
+        )
+        self.assertTrue(
+            any(
+                line.startswith("docs/specs/other.md\t") and "GIT-ERROR" not in line
+                for line in lines
+            )
+        )
 
 
 if __name__ == "__main__":

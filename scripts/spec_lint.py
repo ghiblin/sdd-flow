@@ -34,7 +34,7 @@ HEADING_RE_TEMPLATE = r"^## {heading}\s*$"
 NEXT_HEADING_RE = re.compile(r"^## .+$")
 
 CRITERIA_HEADING_RE = re.compile(r"^\*\*Criteria:\*\*\s*$")
-OUT_OF_SCOPE_RE = re.compile(r"^\*\*Out of scope:\*\*")
+OUT_OF_SCOPE_RE = re.compile(r"^\*\*Out of scope:\*\*\s*\S")  # must carry a value, even just "none"
 
 CRITERIA_BULLET_RE = re.compile(
     r"^- (When|While|Where|If)\b.*\bshall\b.*\.\s*\[(scenario|test|criteria):\s*[^\[\]]+\]$"
@@ -53,8 +53,9 @@ WEASEL_WORDS = [
 # Words too short or too common to carry meaning in the --done coverage heuristic.
 _STOPWORDS = {
     "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are",
-    "with", "that", "this", "it", "as", "be", "by", "at", "from", "when",
-    "while", "where", "if", "shall", "none", "not",
+    "with", "that", "this", "it", "its", "as", "be", "by", "at", "from", "when",
+    "while", "where", "if", "shall", "none", "not", "but", "can", "did", "does",
+    "out", "via", "per", "has", "was", "were", "any", "all", "one", "two", "may",
 }
 
 
@@ -101,7 +102,11 @@ def find_bullets(section_lines: list[str], heading_re: re.Pattern[str]) -> list[
 
 
 def significant_words(text: str) -> set[str]:
-    words = re.findall(r"[a-zA-Z][a-zA-Z0-9_-]{3,}", text.lower())
+    # 3+ letters total (not 4+): a short but meaningful token like "api"/"sql"/
+    # "url" should still count toward the --done/Criteria coverage heuristic;
+    # the expanded _STOPWORDS set above absorbs the extra short common words
+    # that would otherwise add back in at this lower threshold.
+    words = re.findall(r"[a-zA-Z][a-zA-Z0-9_-]{2,}", text.lower())
     return {w for w in words if w not in _STOPWORDS}
 
 
@@ -113,7 +118,7 @@ def lint(text: str, heading: str | None, done: list[str]) -> tuple[list[str], li
     warns: list[str] = []
 
     if not any(OUT_OF_SCOPE_RE.match(line) for line in lines):
-        fails.append("no 'Out of scope:' line in the section")
+        fails.append("no 'Out of scope:' line with a value in the section (write 'none' if there isn't one)")
 
     criteria = find_bullets(lines, CRITERIA_HEADING_RE)
     if criteria is None:

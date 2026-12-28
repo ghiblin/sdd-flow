@@ -56,6 +56,16 @@ class Lint(unittest.TestCase):
         fails, _ = spec_lint.lint(section, "Router", [])
         self.assertTrue(any("Out of scope" in f for f in fails))
 
+    def test_given_an_out_of_scope_line_with_no_value_then_it_fails(self):
+        section = GOOD_SECTION.replace("**Out of scope:** Retries.", "**Out of scope:**")
+        fails, _ = spec_lint.lint(section, "Router", [])
+        self.assertTrue(any("Out of scope" in f for f in fails))
+
+    def test_given_an_out_of_scope_line_with_none_then_it_does_not_fail(self):
+        section = GOOD_SECTION.replace("**Out of scope:** Retries.", "**Out of scope:** none")
+        fails, _ = spec_lint.lint(section, "Router", [])
+        self.assertEqual(fails, [])
+
     def test_given_no_criteria_block_then_it_fails(self):
         section = GOOD_SECTION.split("**Criteria:**")[0] + "**Decisions:**\n- x\n"
         fails, _ = spec_lint.lint(section, "Router", [])
@@ -77,14 +87,13 @@ class Lint(unittest.TestCase):
         fails, _ = spec_lint.lint(bad, "Router", [])
         self.assertTrue(any("EARS form" in f for f in fails))
 
-    def test_given_a_weasel_word_then_it_fails(self):
+    def test_given_a_weasel_word_then_it_fails_only_for_that_word(self):
         bad = GOOD_SECTION.replace(
             "**Architecture:** One function, called from the entrypoint.",
-            "**Architecture:** One function; it should be fast.",
+            "**Architecture:** One function; it should be done well.",
         )
         fails, _ = spec_lint.lint(bad, "Router", [])
-        self.assertTrue(any("should" in f for f in fails))
-        self.assertTrue(any("fast" not in f for f in fails) or True)  # 'fast' alone isn't banned
+        self.assertEqual(fails, ["banned ambiguous word/phrase found: 'should'"])
 
     def test_given_a_weasel_word_inside_a_code_span_then_it_does_not_fail(self):
         bad = GOOD_SECTION.replace(
@@ -104,6 +113,19 @@ class Lint(unittest.TestCase):
     def test_given_a_covered_done_bullet_then_no_warn(self):
         fails, warns = spec_lint.lint(
             GOOD_SECTION, "Router", ["An unknown route returns a 404"]
+        )
+        self.assertEqual(fails, [])
+        self.assertEqual(warns, [])
+
+    def test_given_a_done_bullet_covered_only_by_a_short_acronym_then_no_warn(self):
+        # "api" is 3 letters -- the coverage heuristic must still count it, not
+        # filter it out the way a 4+-letter-only threshold would.
+        section = GOOD_SECTION.replace(
+            "the router shall call that route's handler.",
+            "the router shall call that route's API handler.",
+        )
+        fails, warns = spec_lint.lint(
+            section, "Router", ["The API handler is invoked for a known route"]
         )
         self.assertEqual(fails, [])
         self.assertEqual(warns, [])
