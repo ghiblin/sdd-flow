@@ -11,6 +11,8 @@ description: Use when the sdd-flow-intent step has created the main issue and it
 
 Writes a short, high-level plan into the main issue's `## Plan` block: the approach, which components/modules it touches, the major flow, and the key trade-offs. Explicitly **no** Gherkin scenarios, no code, and no file-level task breakdown — that detail belongs to `sdd-flow-draft` and `sdd-flow-tdd`, after the plan itself is approved. The plan lives only on the issue (it is not written into `docs/specs/`); approving it is cheap to redo and cheap to discard, which is the point — it is meant to be challenged and revised before any spec or test exists to make revising expensive.
 
+At Tier 2 — the tier that exists specifically for "real ambiguity or a judgment call" — writing only the chosen approach's trade-offs is not enough: a documented SDD field experiment (a Spec Kit run building a geospatial data module) showed the tool's own single recommended option quietly narrowing the design space before the user ever saw the better architecture that was never framed as a first-class alternative. See **Alternatives considered** below — it is not optional at Tier 2.
+
 Any decision in the plan that picks between viable approaches, is expensive to reverse, or crosses a module boundary gets an ADR — see **ADR check** below. This is the pipeline's primary ADR trigger point, and it runs at every tier.
 
 A plan wide enough to decompose into independent pieces of implementation work — not wide enough to be a *separate feature* (that's `sdd-flow-intent`'s own complexity gate, step 4 there, which splits into separate main issues before this skill ever runs) — gets offered a split into tracked sub-tasks with a dependency map, each either landing straight on the feature branch or on a short-lived branch of its own. See **Size/split gate** below.
@@ -21,7 +23,7 @@ Before step 1, read the main issue's `sdd:tier:<n>` label and load its profile: 
 
 - **Tier 0** (`plan_review_roles: []`): write one short line into the `## Plan` block — what the batch changes and why it's behavior-preserving. No Plan review loop. The ADR check still runs, but a genuinely mechanical Tier-0 batch has no architecture decision to flag in practice.
 - **Tier 1** (`plan_review_roles: [tech-lead]`): a short plan — the approach and its main trade-off is usually enough for a bugfix-sized change. Plan review runs with only the tech-lead role.
-- **Tier 2** (`plan_review_roles: [pm, tech-lead, qa]`): the full plan — approach, components touched, major flow, trade-offs. All three roles review, up to two rounds.
+- **Tier 2** (`plan_review_roles: [pm, tech-lead, qa]`): the full plan — approach, components touched, major flow, trade-offs, and **Alternatives considered** (see below). All three roles review, up to two rounds.
 
 ## Steps
 
@@ -30,7 +32,7 @@ Before step 1, read the main issue's `sdd:tier:<n>` label and load its profile: 
    - If the stage note contains "The user requested these changes to the plan", this is a "Request changes" repeat. Before you write anything, check off the open approval line with the highest `k` as `changes requested` (see step 7). Also capture the current `## Plan` block's text now (from the `gh issue view` body you just read) — step 6 compares the revised plan against it to decide whether a new review round is needed. Then go on below, revising the plan content with the requested change.
 1. From the issue body block (between `<!-- sdd:begin -->` / `<!-- sdd:end -->`), read `**Intent:**`, `**Worktree:**`, `**Branch:**`, and the `## Why`/`## Rules`/`## Definition of done` sections `sdd-flow-intent` wrote. `## Rules` names the constraints the approach must respect (don't propose an approach that violates one without flagging it as an ADR-worthy trade-off); `## Definition of done` is the shape the eventual approval criteria should take — the plan doesn't restate either, but both inform it.
 2. **Always write the plan in the feature's worktree — never on the main branch or the main checkout.** The issue body's `**Worktree:**` line is the repo-relative worktree path that `sdd-flow-intent` recorded; its `**Branch:**` line is the exact branch name (`sdd/<n>-<slug>`). **REQUIRED SUB-SKILL:** use `superpowers:using-git-worktrees` to ensure that worktree exists on that branch. If it is absent, create it from the current main branch. Do the rest of this skill from inside it. If this session is already confined to that worktree, just confirm the path matches. The worktree matters here only because **ADR check** below writes a tracked file (`docs/adr/`) that must land on the feature branch — the plan text itself is an issue-body edit, not a file in the checkout.
-3. **Write the plan.** Compose the plan content per the tier profile above. Write it to a scratch file, then:
+3. **Write the plan.** Compose the plan content per the tier profile above. At Tier 2, include an **Alternatives considered** subsection — see below; it is part of the plan content, not a separate step. Write it to a scratch file, then:
 
    ```bash
    python3 "<base>/scripts/set-plan.py" "$n" --body-file <scratch file>
@@ -54,6 +56,14 @@ Before step 1, read the main issue's `sdd:tier:<n>` label and load its profile: 
    ```
 
    The script refuses unless the highest-numbered approval line is checked `yes` or `approved`. Never check it off before the user answers, and never write an approval the user did not give. It re-reads the issue afterward; a non-zero exit means the approval, the label or the body did not land. Stop. Do not retry blindly. Report the failure.
+
+## Alternatives considered
+
+At Tier 2 only (skip entirely at Tier 0/1 — a mechanical batch or a narrow bugfix has no real design space to survey). Before writing the plan's trade-offs for the approach you're about to recommend, name at least one other approach you seriously considered and rejected, and why — not a strawman, and not merely "do nothing." This is cheap (one short paragraph) and closes a concrete failure mode: a single recommended option, even one whose own trade-offs are stated honestly, can still narrow the design space before the user ever sees the road not taken, especially when an earlier constraint (a constitution rule, an early scope assumption) has already quietly tilted which option looks easiest.
+
+- Write it as its own subsection inside the `## Plan` block: `**Alternatives considered:** <alternative> — rejected because <reason>.` One bullet per alternative; most plans need only one.
+- A rejection reason tied to ease-of-implementation alone ("it's already in the standard library," "it needs no new dependency") is worth a second look before you write it down — that is exactly the kind of reasoning that can be a symptom of an early constraint doing the deciding rather than the problem's actual shape. If that is the real reason, say so plainly rather than dressing it up as a technical rejection; the reviewer roles and the user can then judge the trade-off themselves instead of being told it was already settled.
+- This subsection is not an invitation to pad the plan with speculative options nobody would actually choose. If there genuinely was no other viable approach, say that in one sentence instead of inventing a strawman to reject.
 
 ## Size/split gate
 
@@ -130,3 +140,5 @@ Runs at **every tier**, unconditionally — not gated by any tier-profile flag. 
 - Guessing a task's `depends on` instead of reading it off the plan's own stated order or data flow, or defaulting every task to `dedicated` "for isolation" — `shared` is the default; propose `dedicated` only for a task with no dependency edge to or from any other open task and a disjoint file set.
 - Routing the Task Map approval through Plan Review, or batching it with the final `Approve the plan?` question, instead of its own direct `NEEDS_INPUT` before the ADR check.
 - Requesting a full Plan Review round on a "Request changes" repeat whose `## Plan` block came out byte-identical to the version already reviewed clean. Compare first (step 6); a round that reviews nothing new is pure ceremony.
+- Writing a Tier 2 plan with trade-offs for the chosen approach but no **Alternatives considered** subsection, or filling that subsection with a strawman nobody would actually pick instead of the approach you genuinely weighed against it.
+- Rejecting an alternative with only "it needs a new dependency" or "the standard library already does this" as the stated reason, without checking whether that's really an argument about the problem or just an easier path the project's own constitution happened to make look cheaper.
