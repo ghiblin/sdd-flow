@@ -35,6 +35,10 @@ Classification happens once per intent (and once per split-off piece, if `sdd-fl
 - A size/split gate in `sdd-flow-plan`: a plan wide enough to decompose into independent pieces gets offered a `## Task Map` of sub-tasks, each landing on the shared feature branch or a dedicated one of its own, with a dependency map of what blocks what and what's parallel-safe. `sdd-flow-reconcile`/`sdd-flow-pr-validate` refuse to advance the issue's stage until every task is actually done (closed, and merged back if dedicated) — also checkable standalone with `sdd-flow-validate-tasks`.
 - Tier scales reasoning effort, not just review ceremony: `tiers.profiles.<n>.agent_effort` (`low`/`medium`/`high` by default) is passed as the Agent tool's own `effort` on every stage dispatch once the tier is known, so a Tier 0 mechanical batch doesn't spend the same reasoning budget as a Tier 2 feature.
 - `sdd-flow-intent`'s Challenge loop settles the intent into an explicit **What / Why / Rules / Definition of done** structure on the main issue (`**Intent:**` is What; `## Why`, `## Rules`, `## Definition of done` are written by `create-issue.py`) — not just a sentence plus a pile of Q&A in `## Open decisions` (which still holds the full round-by-round audit trail underneath the synthesized summary).
+- A formal-layer spec linter (`scripts/spec_lint.py`): `sdd-flow-draft` runs it on every drafted section, before any reviewer subagent is dispatched — EARS form, no banned ambiguous wording, an `Out of scope:` line, each `## Definition of done` bullet checked for apparent Criteria coverage. Cheap and mechanical, so it catches a structural defect before spending review-round budget on it, not after.
+- `sdd-flow-init` scaffolds a `constitution.md` (from `templates/constitution.md`) if the project has none, and flags one that's grown past ~200 lines. The template ships a precedence rule by default: a prohibition always wins even over existing code; a merely descriptive rule loses to the code if they disagree.
+- At Tier 2, `sdd-flow-plan` must name at least one alternative approach it seriously considered and rejected, not only the chosen approach's trade-offs — closing a concrete failure mode where a single recommended option quietly narrows the design space before the user ever sees it.
+- `sdd-flow-spec-health`, standalone and repo-wide (not tied to any one feature's pipeline): flags a `docs/specs/` file whose module's code has moved on without it (`STALE`), or one with only a single commit ever (`SINGLE-COMMIT`) — a heuristic nudge, never a gate.
 
 ## Installing
 
@@ -71,11 +75,11 @@ See `docs/config-reference.md` for the full key reference, including which alter
 ```
 .claude-plugin/plugin.json   plugin manifest
 agents/                      the orchestrator + its subagents (sdd-flow-*)
-skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks) + sdd-flow-merge-pr (user-triggered only: squash-merge a verified PR by worktree name or `--pr <number>`, tear down its worktree/branch, close the main issue)
+skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks) + sdd-flow-merge-pr (user-triggered only: squash-merge a verified PR by worktree name or `--pr <number>`, tear down its worktree/branch, close the main issue) + sdd-flow-spec-health (standalone, repo-wide: flags a drifted or abandoned docs/specs/ file, not tied to any one feature)
 hooks/                       sdd_gate_guard.py (hard build-gate check) + sdd_feature_guard.py (implementer can't edit feature files) + sdd_worktree_guard.py (stage subagents can't write to the main checkout) + agent-monitor.tsx (SDD Flow pane: which stage/implementer/reviewer subagent is running, on which model, its total tokens used and context window fill)
 output-styles/               concise.md, force-for-plugin: true — concise output for the whole session whenever this plugin is enabled
-scripts/                     shared stdlib-Python helpers + their unittest suites
-templates/                   shared issue-body templates
+scripts/                     shared stdlib-Python helpers + their unittest suites (including spec_lint.py, the formal-layer spec linter, and spec_health.py, the drift/staleness check)
+templates/                   shared issue-body templates + constitution.md (scaffolded by sdd-flow-init if the project has none yet)
 types/index.d.ts             $.state contract for agent-monitor.tsx's own cumulative token counters
 docs/config-reference.md     every config key, default, and tracking issue for unimplemented ones
 ```
