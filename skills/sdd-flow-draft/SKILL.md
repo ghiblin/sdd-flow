@@ -46,7 +46,7 @@ Append (new module) or amend (existing module, same heading) this exact structur
 
 Omit the **Decisions** heading entirely if a concept genuinely has zero noteworthy decisions — don't leave it empty.
 
-Write **Criteria:** for a new or amended section: this is where "approval criteria" (point 7 of the rework this stage is built around) lands. Each criterion is one bullet in the EARS form `When|While|Where|If <condition>, <subject> shall <behaviour>.` It ends with exactly one tag. Use `[scenario: <feature path>: <scenario name>]` when a BDD scenario covers it, `[test: <path>::<test name>]` for a named test, or `[criteria: …]` when neither fits — a manual QA checklist item, a metric threshold, or a migration-verification query. Prefer `scenario`/`test` whenever the project can express the criterion that way; reach for `criteria` only when it genuinely can't (there is no test runner for "query production and confirm zero rows match the old shape", for example). Avoid vague words such as "appropriate" and "should", and leave no behaviour open. A spec linter, if the project has one, checks these rules. Commit the spec before it runs.
+Write **Criteria:** for a new or amended section: this is where "approval criteria" (point 7 of the rework this stage is built around) lands. Each criterion is one bullet in the EARS form `When|While|Where|If <condition>, <subject> shall <behaviour>.` It ends with exactly one tag. Use `[scenario: <feature path>: <scenario name>]` when a BDD scenario covers it, `[test: <path>::<test name>]` for a named test, or `[criteria: …]` when neither fits — a manual QA checklist item, a metric threshold, or a migration-verification query. Prefer `scenario`/`test` whenever the project can express the criterion that way; reach for `criteria` only when it genuinely can't (there is no test runner for "query production and confirm zero rows match the old shape", for example). Avoid vague words such as "appropriate" and "should", and leave no behaviour open. Commit the spec, then run the plugin's own formal-layer linter over it — see **Spec lint** below. It checks exactly these rules mechanically, before any reviewer subagent is dispatched to judge whether the section describes the *right* behaviour (that's still Spec review's job, not the linter's).
 
 Always write **Out of scope:** for a new or amended section. `none` is a valid value. The line shows the reviewer the scope limits of the intent, and the validator flags behaviour built outside them.
 
@@ -69,6 +69,7 @@ Always write **Out of scope:** for a new or amended section. `none` is a valid v
    - Run only the `@wip` scenarios, the project's way. Confirm that each one fails.
    - Run the project's full build gate. Confirm that it still passes.
    - Commit the spec section and the feature files on the feature branch.
+   - Run **Spec lint** (see below) on the committed section. Fix every `FAIL:` line and recommit before continuing; a project with no BDD feature files runs it here too, right after its own commit of the spec section.
    - Then get the draft reviewed (see **Spec review**) — unless this is a "Request changes" repeat and `git -C <worktree> diff --quiet <HEAD recorded in step 0> HEAD -- docs/specs '*.feature' '*/tests/*'` exits 0 (no change at all in the touched files): the requested change needed no actual edit, so skip the review entirely and go straight to step 7, noting in the approval question that no new review ran because the draft is unchanged since it was last reviewed clean.
 6. Once every `**Spec files:**` path is handled and **Spec review** has no open blocking finding, finish the draft. First apply **Red-green exemption** to each approved exempt sub-issue. In scoped mode, first clear the label on each drafted sub-issue (see **Scoped mode**). Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/needs-spec.py" "$n"` again. Confirm that it prints no number.
 7. **Get the approval.** The stage moves on only after the user approves the section. Add the approval line to `## Open decisions`. Take `k` one above the highest `k` present in lines of the form `Approve the spec section? (draft <k>)`, and 1 for a first draft:
@@ -91,6 +92,19 @@ Always write **Out of scope:** for a new or amended section. `none` is a valid v
    ```
 
    The script refuses unless the highest-numbered approval line is checked with the resolution `yes` or `approved`. It swaps the `sdd:stage:*` label and rewrites only the `**Stage:**` line. It reads and writes UTF-8 and refuses to write an empty body. Thus em dashes, arrows and accented names elsewhere stay intact. Then it re-reads the issue. A non-zero exit means the approval, the label or the body did not land. Stop. Do not retry blindly. Report the failure. This skill never sets `implementing`: `sdd-flow-tdd` does, from `spec-approved`. The scripts' tests run with `python3 -m unittest discover -s "${CLAUDE_PLUGIN_ROOT}/scripts"`.
+
+## Spec lint
+
+The formal layer of spec quality — structure, EARS form, no ambiguous wording, traceability — is mechanical, and checking it mechanically is cheaper than spending a PM/tech-lead/QA review round on it. Run it right after committing the spec section (step 5), before `NEEDS_SPEC_REVIEW`:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/spec_lint.py" <spec-file> --heading "<Concept name>" \
+  --done "<Definition-of-done bullet 1>" --done "<Definition-of-done bullet 2>" ...
+```
+
+Repeat `--done` once per bullet of the issue's `## Definition of done` section (read in step 1). Every `FAIL:` line is a formal defect — fix it and recommit before continuing; do not ask for Spec review while one is open. A `FAIL:` line never concerns whether the section describes the *right* behaviour — only whether it's unambiguous, complete in structure, and traceable; that semantic judgement still belongs to Spec review and the user, not this script. A `WARN:` line (a Definition-of-done bullet with no apparent Criteria coverage) is a heuristic nudge, not a blocker: look at it, and either add the missing Criteria bullet or satisfy yourself the coverage is really there under different wording — do not silently ignore a `WARN:` that turns out to be right.
+
+For a Tier 0 batch (no spec section, just the one-paragraph note) or a project with no `docs/specs/` structure, skip this entirely — there is no EARS-form Criteria block for it to check.
 
 ## Spec review
 
@@ -185,6 +199,7 @@ A finding that meets none of the three — a wording fix, a missing edge case th
 - Writing a new heading per feature instead of amending the existing one for that concept. This is exactly the frozen-per-feature-file pattern this workflow replaces. (A new heading for a genuinely new *concept* in an existing file is fine — see step 3's third case.)
 - Leaving out the **Out of scope:** line. Write `none` when the intent leaves nothing out.
 - Writing a scenario without the `@wip` tag. The build gate then runs a scenario that fails.
+- Requesting Spec review before running `spec_lint.py`, or asking for the approval with an open `FAIL:` line — the whole point of the formal-layer check is to catch a structural defect before spending reviewer-subagent budget on it, not after.
 - Leaving an empty **Decisions:** heading with no bullets under it — omit the heading instead.
 - Only handling the first path in `**Spec files:**` when an intent spans more than one module.
 - Inventing a branch name instead of using the issue body's `**Branch:**` line. The number in `sdd/<n>-<slug>` is how every later skill finds this issue.
