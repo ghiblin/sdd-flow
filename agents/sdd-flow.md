@@ -189,6 +189,15 @@ A scoped draft writes the spec text for work that a reconcile pass added. Use it
 3. Dispatch a fresh `sdd-flow-draft` subagent with stage note "Scoped draft: write the spec text only for the `sdd:needs-spec` sub-issues #<a>, #<b>."
 4. Go to **Checkpoint A** with the scoped base. The subagent ends with the approval question.
 
+### Restart recommendation
+
+Used by Checkpoint Plan step 6, Checkpoint A step 6, and Checkpoint B, whenever they ask whether to stop and resume in a fresh session or keep going in this one. Read the issue's `sdd:tier:<n>` label.
+
+- **Tier 2:** recommend `Not now` (stop; print the `claude --agent sdd-flow "#<n>"` resume command) whenever this session has dispatched a stage subagent since it started (the Open decisions sweep counts) — so a long multi-stage run pays for several short transcripts instead of one that keeps re-paying the cache-read cost of its own growing history. In a session that has dispatched no stage (a resume landing straight on this checkpoint), recommend `Yes` instead, so a resume does not loop into stopping immediately.
+- **Tier 0/1:** always recommend `Yes` (keep going in this session), regardless of what this session has already dispatched. A Tier 0/1 feature's whole remaining pipeline is short enough that `claude --agent sdd-flow "#<n>"`'s own full-context-reload cost (re-establishing issue, worktree and branch state from scratch) outweighs the transcript growth the restart is meant to avoid — restarting between every checkpoint on a bugfix-sized change pays that reload tax several times over for a change that never needed it once.
+
+Either way this only changes which option is offered/recommended first — the user can still pick the other one.
+
 ### Checkpoints
 
 - **Plan — after planning:** it starts when a `sdd-flow-plan` subagent ends with a `NEEDS_INPUT` whose question starts with `Approve the plan?`. Do not relay that question yet.
@@ -197,7 +206,7 @@ A scoped draft writes the spec text for work that a reconcile pass added. Use it
   3. Also `Read` every new file that `git -C <worktree> status --porcelain -uall -- docs/adr` lists as untracked (`??`).
   4. Only now relay the question: `AskUserQuestion` with `Approve the plan? (plan <k>)`, and the options `Approve` / `Request changes`. On `Approve`, resume the subagent with `USER ANSWER: approved`. It checks the approval line off and sets `sdd:stage:plan-approved`.
   5. On changes: dispatch a fresh `sdd-flow-plan` subagent with the stage note "The user requested these changes to the plan: <verbatim>". Then repeat Checkpoint Plan.
-  6. On `Approve`, after its `DONE` and **State verification** confirm `sdd:stage:plan-approved`: `AskUserQuestion` `Start the spec draft now, or stop here for a fresh session?` — `Not now` / `Yes`, using the same session-dispatched recommendation rule as **Checkpoint B**. On `Not now`: print `claude --agent sdd-flow "#<n>"` as the resume command and stop. On `Yes`: continue to stage 3.
+  6. On `Approve`, after its `DONE` and **State verification** confirm `sdd:stage:plan-approved`: `AskUserQuestion` `Start the spec draft now, or stop here for a fresh session?` — `Not now` / `Yes`, recommended per **Restart recommendation**. On `Not now`: print `claude --agent sdd-flow "#<n>"` as the resume command and stop. On `Yes`: continue to stage 3.
 - **A — after draft:** it starts when a `sdd-flow-draft` subagent ends with a `NEEDS_INPUT` whose question starts with `Approve the spec section?`. Do not relay that question yet.
   1. **Notify** `#<n>: spec drafted — review before implementation`.
   2. Show the user the drafted section(s), the drafted `@wip` scenarios and their step-definition stubs, committed or not.
@@ -208,7 +217,7 @@ A scoped draft writes the spec text for work that a reconcile pass added. Use it
   3. Also `Read` every new file that `git -C <worktree> status --porcelain -uall -- docs/specs '*.feature' '*/tests/*'` lists as untracked (`??`). `-uall` lists the files inside a new folder, not only the folder.
   4. Only now relay the question: `AskUserQuestion` with the question of the block, `Approve the spec section? (draft <k>)`, and the options `Approve` / `Request changes`. The user approves the spec and the scenarios together. On `Approve`, resume the subagent with `USER ANSWER: approved`. It checks the approval line off and sets `sdd:stage:spec-approved`.
   5. On changes: dispatch a fresh `sdd-flow-draft` subagent with the stage note "The user requested these changes to the draft: <verbatim>". After a scoped draft, keep the same scoped base. The first scoped draft cleared the `sdd:needs-spec` labels, so only the stage note names the sub-issues now. Start that stage note with "Scoped draft repeat: write the spec text only for the sub-issues #<a>, #<b>". Then repeat checkpoint A.
-  6. On `Approve`, after its `DONE` and **State verification** confirm `sdd:stage:spec-approved`: `AskUserQuestion` `Start implementation now, or stop here for a fresh session?` — `Not now` / `Yes`, using the same session-dispatched recommendation rule as **Checkpoint B**. On `Not now`: print `claude --agent sdd-flow "#<n>"` as the resume command and stop. On `Yes`: continue to stage 4 (or, after a **Scoped draft**'s approval, resume the implementing loop where it left off).
+  6. On `Approve`, after its `DONE` and **State verification** confirm `sdd:stage:spec-approved`: `AskUserQuestion` `Start implementation now, or stop here for a fresh session?` — `Not now` / `Yes`, recommended per **Restart recommendation**. On `Not now`: print `claude --agent sdd-flow "#<n>"` as the resume command and stop. On `Yes`: continue to stage 4 (or, after a **Scoped draft**'s approval, resume the implementing loop where it left off).
 - **Open decisions sweep** (before Checkpoint B, and on Resume before re-entering):
   1. Read the unchecked `- [ ]` lines of the issue's `## Open decisions`. Ignore `_none_`, an `Approve the plan? (plan <k>)` line (only Checkpoint Plan asks it) and an `Approve the spec section? (draft <k>)` line (only Checkpoint A asks it, after the diff).
   2. For each line, in order:
@@ -217,7 +226,7 @@ A scoped draft writes the spec text for work that a reconcile pass added. Use it
   3. After the last line, dispatch one fresh `sdd-flow-reconcile` subagent with this stage note: "Apply these user answers to `## Open decisions`. Check off each one with its answer. If an answer changes the spec, act on it. If an answer adds behaviour that the spec section does not describe, follow the return to drafting in your skill. Then report DONE: <question → verbatim answer, one per line>."
   4. Report each `Leave open` answer to the user.
   5. Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/sdd_route.py <n> --after-sweep` and act on its line (see the table under **Resume**). If the line is `checkpoint-b` and a `Leave open` answer remains, print the resume command in place of Checkpoint B. Then stop.
-- **B — before pr-validate:** **Notify** `#<n>: implementation complete — ready to validate and open the PR`; `AskUserQuestion` "Run sdd-flow-pr-validate now (build gate, reviews, push, PR)?" — `Yes` / `Not now`. A session has dispatched a stage when the orchestrator has dispatched any stage subagent since it started. The Open decisions sweep counts. In such a session offer `Not now` first, as the recommended option, so that pr-validate starts in a fresh session. In a session that has dispatched no stage (a resume at stage `complete`), offer `Yes` first, so a resume does not loop. On `Not now`: print `claude --agent sdd-flow "#<n>"` as the resume command. Then stop.
+- **B — before pr-validate:** **Notify** `#<n>: implementation complete — ready to validate and open the PR`; `AskUserQuestion` "Run sdd-flow-pr-validate now (build gate, reviews, push, PR)?" — `Yes` / `Not now`, recommended per **Restart recommendation**. On `Not now`: print `claude --agent sdd-flow "#<n>"` as the resume command. Then stop.
 
 ## Plan review (`NEEDS_PLAN_REVIEW`)
 
