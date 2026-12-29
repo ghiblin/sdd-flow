@@ -138,7 +138,7 @@ Only under the `sdd` orchestrator: when your dispatch prompt gives a `NEEDS_CODE
 - Each finding is tagged `blocking:` or `follow-up:`. Fix each blocking finding. Commit each fix. Use one more `feat:` or `fix:` commit for `(#<child>)`. Do not close the sub-issue while a blocking finding is open.
 - File each follow-up finding as an issue with `create-follow-up.py`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/create-follow-up.py" "$n" --title "<title>" --finding "<finding text>"`. A follow-up finding never blocks the close. In round 2, file only a follow-up finding that round 1 did not file.
 - Ask for round 2 only if round 1 had a blocking finding. Round 2 gives the prior findings to re-check, the follow-up findings already filed and the new commits. Never ask for a round 3.
-- After round 2, record each blocking finding that is still open as an `## Open decisions` question with the step 4 script. Ask the user with one `NEEDS_INPUT` per finding. Apply the answer of the user, and do not ask for another review.
+- After round 2, record every blocking finding that is still open as its own `## Open decisions` question with the step 4 script. Then ask the user all of them together in one `NEEDS_INPUT` — the Subagent contract's batched form, one `question:`/`options:` pair per finding — instead of a separate round trip per finding. Apply every answer, then make every resulting fix and commit them together in one pass; do not fix-and-commit between answers. Do not ask for another review.
 - Do step 9 only when no blocking finding is open. If fix commits landed after the step 8 gate, first run the build gate again on the clean tree. Without fix commits, the step 8 gate marker still matches the tree.
 
 **Sizing sub-issues:** when step 2 creates sub-issues, size each so it fits comfortably in one session: a handful of RED-GREEN cycles touching one or two modules. Split anything larger.
@@ -147,7 +147,7 @@ Only under the `sdd` orchestrator: when your dispatch prompt gives a `NEEDS_CODE
 - Writing a new scenario next to a drafted `@wip` one instead of implementing the drafted one. Or editing a drafted scenario without the user's approval.
 - Leaving the `@wip` tag on a scenario that passes. Then the build gate never runs it.
 - Editing a feature file yourself, for a tag or for an approved scenario change. Use `remove-wip.py` for the tag. Hand a scenario change to `sdd-flow-draft`.
-- Batching several significant decisions into one check-in to save the user's time. Ask about each one as it comes up: batching hides their trade-offs from each other.
+- Batching several significant decisions into one check-in to save the user's time. Ask about each one as it comes up: batching hides their trade-offs from each other. The one documented exception is the round-2 code-review escalation above, which batches only because those findings already went through two independent review rounds each — not a license to batch any other decision.
 - Committing the test and the code together. Then no `test:` commit comes before the `feat:` commit, and `close-sub-issue.py` refuses the close.
 - Building a piece with no `sdd:task` sub-issue to track it. Create the sub-issue first, nested under the main issue (step 2), so `sdd-flow-reconcile` and `sdd-flow-pr-validate` can see the work.
 - Rewriting an issue body by hand with `perl -0pe` or `sed`. Depending on locale, either can silently corrupt non-ASCII characters elsewhere in the text. Use the step 4 script instead: it edits UTF-8 explicitly and verifies the read-back.

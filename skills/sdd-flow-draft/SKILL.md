@@ -115,7 +115,7 @@ Only under the `sdd` orchestrator: when your dispatch prompt gives a `NEEDS_SPEC
 - Each finding is tagged `blocking:` or `follow-up:`. Fix each blocking finding. Commit each fix. Do not ask for the approval while a blocking finding is open.
 - File each follow-up finding as an issue with `create-follow-up.py`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/create-follow-up.py" "$n" --title "<title>" --finding "<finding text>"`. A follow-up finding never blocks the stage. In round 2, file only a follow-up finding that round 1 did not file.
 - Ask for round 2 only if round 1 had a blocking finding. Round 2 gives the prior findings to re-check, the follow-up findings already filed and the new commits. Never ask for a round 3.
-- After round 2, record each blocking finding that is still open as an `## Open decisions` question with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/add-open-decision.py" "$n" --question "<question>"`. Ask the user with one `NEEDS_INPUT` per finding. Apply the answer of the user, and do not ask for another review.
+- After round 2, record every blocking finding that is still open as its own `## Open decisions` question with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/add-open-decision.py" "$n" --question "<question>"` (one call per finding). Then ask the user all of them together in one `NEEDS_INPUT` — the Subagent contract's batched form, one `question:`/`options:` pair per finding — instead of a separate round trip per finding. Apply every answer, then make every resulting fix and commit them together in one pass; do not fix-and-commit between answers. Do not ask for another review.
 - When no blocking finding is open, do steps 6 and 7.
 
 ## Scenario change
