@@ -1,5 +1,12 @@
 # Release notes
 
+## v0.11.0 (2026-12-29)
+
+Two changes found by timing a real Tier 2 run (diet-pal issue #317, chat command autocomplete) minute-by-minute from its session transcripts, to see where the draft-and-review phase actually spends its wall clock:
+
+- **Tier-scaled effort now reaches reviewer subagents too.** The `agent_effort` tier profile (low/medium/high) was already passed to the writer/implementer stage dispatch, but never to the PM/tech-lead/QA/code-reviewer subagents that stage dispatches mid-turn for Spec review and Code review — they always ran at the model's default effort regardless of tier. `agents/sdd-flow.md`'s **Spec review** and **Code review** sections now pass the same tier profile's `agent_effort` to every reviewer role they launch.
+- **Round-2 blocking findings are asked and fixed together, not one at a time.** The transcript showed the real cost isn't the parallel reviewer rounds themselves (each finished in 3-4 minutes) — it's what happens after: round 2 of the #317 draft raised 3 blocking findings (2 tech-lead, 1 QA), and the skill's "`NEEDS_INPUT` per finding" rule turned that into three sequential ask → wait-for-answer → fix → commit round trips, costing 23 of the draft phase's 57 minutes — more than the initial draft and both review rounds combined. The Subagent contract's "one question per `NEEDS_INPUT`, never batch" rule now carries a scoped exception for exactly this case: `sdd-flow-plan`, `sdd-flow-draft` and `sdd-flow-tdd` each record every still-open round-2 blocking finding as its own `## Open decisions` question as before, but now ask all of them together in one `NEEDS_INPUT` (relayed as one `AskUserQuestion` call, chunked by 4 if there are more findings than that) and apply every resulting fix in one pass instead of fixing and committing between each answer. Every other decision point keeps the original one-at-a-time rule — this is a narrow carve-out, not a general license to batch.
+
 ## v0.10.0 (2026-12-28)
 
 Four changes from an AI-SDLC-best-practices audit against this plugin's own design ([sdd-flow#31](https://github.com/ghiblin/sdd-flow/issues/31)–[#34](https://github.com/ghiblin/sdd-flow/issues/34)):
