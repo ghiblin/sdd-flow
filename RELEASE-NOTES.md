@@ -1,5 +1,9 @@
 # Release notes
 
+## v0.11.1 (2026-12-31)
+
+- **A single-piece follow-up refine now reuses the `sdd:follow-up` issue instead of filing a new one.** `sdd-flow-intent`'s Follow-up re-entry used to always call `create-issue.py` to create a brand-new main issue and then close the follow-up with a `Refined into #<n>` comment, even when the finding turned into exactly one piece of work — leaving two issue numbers (and a closed one) where one would do. `create-issue.py` has a new `--reuse-issue <n>` flag: it edits issue `<n>` in place (new title, body rewritten to the main-issue template, `sdd:feature`/`sdd:stage:planning`/`sdd:tier:<n>` added, `sdd:follow-up` removed) instead of running `gh issue create`. The Follow-up re-entry step now passes it the follow-up's own number for the no-split case, so that issue becomes the main issue rather than getting closed in favor of a new one. The split case (the Complexity gate finds independent pieces) is unchanged: each piece still gets its own new issue, and `close-follow-up.py` still closes the follow-up with `--refined-into` once they all exist, since no single piece is "the same issue" as a multi-piece finding.
+
 ## v0.11.0 (2026-12-29)
 
 Two changes found by timing a real Tier 2 run (diet-pal issue #317, chat command autocomplete) minute-by-minute from its session transcripts, to see where the draft-and-review phase actually spends its wall clock:

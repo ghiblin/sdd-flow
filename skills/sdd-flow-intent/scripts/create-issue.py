@@ -7,12 +7,22 @@ Usage:
       [--why "<the problem/motivation>"] \
       [--rule "<a constraint or guardrail>" ...] [--done "<a verification criterion>" ...] \
       [--decision "<question>" ...] [--resolved-decision "<question> -> <resolution>" ...] \
-      [--tier {0,1,2}]
+      [--tier {0,1,2}] [--reuse-issue <existing-issue-number>]
 
 Creates the issue with the `sdd:feature` and `sdd:stage:planning` labels
 (plus `sdd:tier:<n>` when `--tier` is given — the tier the user confirmed for
 the sdd-flow tier_classifier.py proposal), then rewrites the whole body once
 with the real number in `**Branch:**`.
+
+`--reuse-issue <n>` repurposes an existing issue instead of creating a new
+one — `sdd-flow-intent`'s Follow-up re-entry passes the `sdd:follow-up` issue
+being refined, so a single-piece refine turns that issue into the main issue
+in place rather than filing a new one and closing the old. No `gh issue
+create` runs; the script edits `<n>` instead: title becomes `--slug`, body
+becomes the rendered template, the usual labels (`sdd:feature`,
+`sdd:stage:planning`, `sdd:tier:<n>` if given) are added and `sdd:follow-up`
+is removed. The re-read verification below still applies, plus a check that
+`sdd:follow-up` is actually gone.
 
 The issue body is the 4-part intent framework ("How the Top 1% Use Claude",
 Anthropic's own published usage study): **What** is `--intent` itself (the
@@ -53,6 +63,7 @@ from open_decisions import new_question_text, resolved, single_line  # noqa: E40
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "main-issue.md"
 LABELS = ["sdd:feature", "sdd:stage:planning"]
+REUSE_LABEL_TO_REMOVE = "sdd:follow-up"
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 RESOLVED_SEP = "->"
 
@@ -119,6 +130,7 @@ def create_issue(
     why: str = "",
     rules: list[str] | None = None,
     done: list[str] | None = None,
+    reuse_issue: int | None = None,
 ) -> int:
     resolved_decisions = resolved_decisions or []
     rules = rules or []
@@ -150,33 +162,54 @@ def create_issue(
         raise SystemExit(f"tier must be 0, 1 or 2, got {tier!r}")
     labels = [*LABELS, f"sdd:tier:{tier}"] if tier is not None else LABELS
 
-    draft = render(slug, intent, spec_files, decisions, resolved_decisions, number="<issue-number>", why=why, rules=rules, done=done)
-    label_args = [a for label in labels for a in ("--label", label)]
-    url = run_gh(["issue", "create", "--title", slug, *label_args, "--body-file", "-"], stdin=draft)
-    match = re.search(r"/issues/(\d+)\s*$", url)
-    if not match:
-        raise SystemExit(
-            f"an issue was created but its number could not be read from gh output {url!r}: "
-            "find and fix that issue instead of creating another"
-        )
-    number = match.group(1)
+    if reuse_issue is not None:
+        number = str(reuse_issue)
+        body = render(slug, intent, spec_files, decisions, resolved_decisions, number=number, why=why, rules=rules, done=done)
+        label_args = [a for label in labels for a in ("--add-label", label)]
+        edit_args = [
+            "issue", "edit", number,
+            "--title", slug,
+            *label_args,
+            "--remove-label", REUSE_LABEL_TO_REMOVE,
+            "--body-file", "-",
+        ]
+        try:
+            run_gh(edit_args, stdin=body)
+        except SystemExit as err:
+            raise SystemExit(
+                f"issue #{number} was not fully repurposed ({err.code}): "
+                "fix that issue instead of creating another"
+            )
+    else:
+        draft = render(slug, intent, spec_files, decisions, resolved_decisions, number="<issue-number>", why=why, rules=rules, done=done)
+        label_args = [a for label in labels for a in ("--label", label)]
+        url = run_gh(["issue", "create", "--title", slug, *label_args, "--body-file", "-"], stdin=draft)
+        match = re.search(r"/issues/(\d+)\s*$", url)
+        if not match:
+            raise SystemExit(
+                f"an issue was created but its number could not be read from gh output {url!r}: "
+                "find and fix that issue instead of creating another"
+            )
+        number = match.group(1)
 
-    body = render(slug, intent, spec_files, decisions, resolved_decisions, number=number, why=why, rules=rules, done=done)
-    try:
-        run_gh(["issue", "edit", number, "--body-file", "-"], stdin=body)
-    except SystemExit as err:
-        raise SystemExit(
-            f"issue #{number} was created but its body was not finalized ({err.code}): "
-            "fix that issue instead of creating another"
-        )
+        body = render(slug, intent, spec_files, decisions, resolved_decisions, number=number, why=why, rules=rules, done=done)
+        try:
+            run_gh(["issue", "edit", number, "--body-file", "-"], stdin=body)
+        except SystemExit as err:
+            raise SystemExit(
+                f"issue #{number} was created but its body was not finalized ({err.code}): "
+                "fix that issue instead of creating another"
+            )
+
     try:
         issue = json.loads(run_gh(["issue", "view", number, "--json", "body,labels"]))
         labels = {label["name"] for label in issue["labels"]}
         read_back = issue["body"]
     except (SystemExit, ValueError, KeyError, TypeError) as err:
         detail = err.code if isinstance(err, SystemExit) else repr(err)
+        verb = "repurposed" if reuse_issue is not None else "created and its body written"
         raise SystemExit(
-            f"issue #{number} was created and its body written, but it could not be verified "
+            f"issue #{number} was {verb}, but it could not be verified "
             f"({detail}): check that issue instead of creating another"
         )
     fix = "fix that issue instead of creating another"
@@ -185,6 +218,8 @@ def create_issue(
     expected = {*LABELS, f"sdd:tier:{tier}"} if tier is not None else set(LABELS)
     if not expected <= labels:
         raise SystemExit(f"issue #{number}: labels {sorted(labels)} missing one of {sorted(expected)}: {fix}")
+    if reuse_issue is not None and REUSE_LABEL_TO_REMOVE in labels:
+        raise SystemExit(f"issue #{number}: {REUSE_LABEL_TO_REMOVE} label is still present: {fix}")
     return int(number)
 
 
@@ -201,6 +236,7 @@ def main(argv: list[str] | None = None) -> None:
         "--resolved-decision", action="append", default=[], dest="resolved_decisions"
     )
     parser.add_argument("--tier", type=int, choices=[0, 1, 2], default=None)
+    parser.add_argument("--reuse-issue", type=int, default=None)
     args = parser.parse_args(argv)
     print(
         create_issue(
@@ -213,6 +249,7 @@ def main(argv: list[str] | None = None) -> None:
             args.why,
             args.rules,
             args.done,
+            args.reuse_issue,
         )
     )
 
