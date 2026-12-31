@@ -1,6 +1,6 @@
 ---
 name: sdd-flow-code-reviewer
-description: Read-only code reviewer for the commits of one sub-issue, before sdd-flow-tdd closes it. In sdd-flow-pr-validate it also runs the spec-conformance review. Only the sdd-flow orchestrator dispatches it.
+description: Read-only code reviewer for the commits of one sub-issue, before sdd-flow-tdd closes it — Tier 0 and Tier 2 only (Tier 1 uses sdd-flow-reviewer-generic instead). In sdd-flow-pr-validate it also runs the spec-conformance review (Tier 2 only there). Only the sdd-flow orchestrator dispatches it.
 model: sonnet
 tools: Read, Grep, Glob, Bash
 hooks:
