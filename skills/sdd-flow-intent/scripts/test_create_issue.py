@@ -17,12 +17,12 @@ _spec.loader.exec_module(create_issue)
 class FakeGh:
     """Records every `gh` call and plays GitHub's side of the issue."""
 
-    def __init__(self, number=42, corrupt_on_read=False):
+    def __init__(self, number=42, corrupt_on_read=False, initial_labels=()):
         self.number = number
         self.corrupt_on_read = corrupt_on_read
         self.calls = []
         self.body = None
-        self.labels = []
+        self.labels = list(initial_labels)
 
     def __call__(self, args, stdin=None):
         self.calls.append((list(args), stdin))
@@ -31,7 +31,14 @@ class FakeGh:
             self.labels = [args[i + 1] for i, a in enumerate(args) if a == "--label"]
             return f"https://github.com/o/r/issues/{self.number}"
         if args[:2] == ["issue", "edit"]:
-            self.body = stdin
+            if "--body-file" in args:
+                self.body = stdin
+            for label in [args[i + 1] for i, a in enumerate(args) if a == "--add-label"]:
+                if label not in self.labels:
+                    self.labels.append(label)
+            for label in [args[i + 1] for i, a in enumerate(args) if a == "--remove-label"]:
+                if label in self.labels:
+                    self.labels.remove(label)
             return ""
         if args[:2] == ["issue", "view"]:
             body = self.body.replace("—", "â€”") if self.corrupt_on_read else self.body
@@ -42,7 +49,7 @@ class FakeGh:
 
 
 class CreateIssue(unittest.TestCase):
-    def run_script(self, gh, decisions=(), resolved_decisions=()):
+    def run_script(self, gh, decisions=(), resolved_decisions=(), reuse_issue=None):
         create_issue.run_gh = gh
         return create_issue.create_issue(
             slug="add-router",
@@ -50,6 +57,7 @@ class CreateIssue(unittest.TestCase):
             spec_files=["docs/specs/crates/dietpal-agent.md", "docs/specs/server/chat-api.md"],
             decisions=list(decisions),
             resolved_decisions=list(resolved_decisions),
+            reuse_issue=reuse_issue,
         )
 
     def test_given_an_intent_when_created_then_issue_has_feature_and_stage_labels(self):
@@ -276,6 +284,56 @@ class CreateIssue(unittest.TestCase):
         with self.assertRaises(SystemExit):
             create_issue.create_issue("add-router", "Add a router", ["a.md"], [], tier=3)
         self.assertEqual(gh.calls, [])
+
+    def test_reuse_issue_edits_in_place_instead_of_creating(self):
+        gh = FakeGh(number=42, initial_labels=["sdd:follow-up"])
+        number = self.run_script(gh, reuse_issue=42)
+        self.assertEqual(number, 42)
+        self.assertFalse(any(call[0][:2] == ["issue", "create"] for call in gh.calls))
+        edit_args = gh.calls[0][0]
+        self.assertEqual(edit_args[:3], ["issue", "edit", "42"])
+        self.assertIn("--title", edit_args)
+        self.assertEqual(edit_args[edit_args.index("--title") + 1], "add-router")
+
+    def test_reuse_issue_adds_the_usual_labels_and_removes_follow_up(self):
+        gh = FakeGh(number=42, initial_labels=["sdd:follow-up"])
+        self.run_script(gh, reuse_issue=42)
+        self.assertEqual(set(gh.labels), {"sdd:feature", "sdd:stage:planning"})
+
+    def test_reuse_issue_with_a_tier_adds_the_tier_label_too(self):
+        gh = FakeGh(number=42, initial_labels=["sdd:follow-up"])
+        create_issue.run_gh = gh
+        create_issue.create_issue(
+            "add-router", "Add a router", ["a.md"], [], tier=1, reuse_issue=42
+        )
+        self.assertEqual(set(gh.labels), {"sdd:feature", "sdd:stage:planning", "sdd:tier:1"})
+
+    def test_reuse_issue_body_carries_the_reused_number_in_branch(self):
+        gh = FakeGh(number=42, initial_labels=["sdd:follow-up"])
+        self.run_script(gh, reuse_issue=42)
+        self.assertIn("**Branch:** sdd/42-add-router\n", gh.body)
+
+    def test_reuse_issue_fails_if_the_follow_up_label_is_still_present(self):
+        gh = FakeGh(number=42, initial_labels=["sdd:follow-up"])
+        gh_call = gh.__call__
+
+        def ignores_remove_label(args, stdin=None):
+            if args[:2] == ["issue", "edit"]:
+                gh.calls.append((list(args), stdin))
+                gh.body = stdin
+                for label in [a for i, a in enumerate(args) if args[i - 1] == "--add-label"]:
+                    if label not in gh.labels:
+                        gh.labels.append(label)
+                return ""
+            return gh_call(args, stdin)
+
+        create_issue.run_gh = ignores_remove_label
+        with self.assertRaises(SystemExit) as ctx:
+            create_issue.create_issue(
+                "add-router", "Add a router", ["a.md"], [], reuse_issue=42
+            )
+        self.assertIn("sdd:follow-up", str(ctx.exception.code))
+        self.assertIn("instead of creating another", str(ctx.exception.code))
 
 
 class Cli(unittest.TestCase):

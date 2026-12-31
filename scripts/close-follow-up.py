@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Close an `sdd:follow-up` issue once `sdd-flow-intent` has refined it into a new main issue.
+"""Close an `sdd:follow-up` issue once its content has been split into new main issues.
 
 Usage:
   close-follow-up.py <follow-up-number> --refined-into <main-issue-number> [--refined-into ...]
 
-Only `sdd-flow-intent`'s Follow-up re-entry calls this, after `create-issue.py` has
-created the new main issue (or issues — the Complexity gate can still split a
-follow-up's content into more than one, in which case repeat `--refined-into` once
-per issue). It refuses (exit 1, reason on stderr) unless `<follow-up-number>` is an
-open issue carrying `sdd:follow-up`. It posts a comment `Refined into #<n>` (or
-`Refined into #<a>, #<b>` for a split), so GitHub cross-links the issues, then runs
-`gh issue close <follow-up-number> --reason completed` and re-reads the issue, failing
-if its state is not CLOSED. Stdlib only.
+Only `sdd-flow-intent`'s Follow-up re-entry calls this, and only on the split path —
+the Complexity gate found the follow-up's content decomposes into independent
+pieces, each getting its own new main issue via `create-issue.py` (repeat
+`--refined-into` once per piece). A single-piece refine instead reuses the
+follow-up issue itself as the main issue (`create-issue.py --reuse-issue`) and
+never calls this script — there is nothing left to close. It refuses (exit 1,
+reason on stderr) unless `<follow-up-number>` is an open issue carrying
+`sdd:follow-up`. It posts a comment `Refined into #<n>` (or `Refined into #<a>,
+#<b>` for a split), so GitHub cross-links the issues, then runs `gh issue close
+<follow-up-number> --reason completed` and re-reads the issue, failing if its
+state is not CLOSED. Stdlib only.
 """
 from __future__ import annotations
 
