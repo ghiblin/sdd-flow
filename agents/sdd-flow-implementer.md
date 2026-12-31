@@ -27,7 +27,7 @@ You run `sdd-flow-tdd` for one sub-issue for the `sdd-flow` orchestrator. Your p
 - You never edit a BDD feature file. The test author stays separate from the implementer.
 - Remove a `@wip` tag only with `remove-wip.py <feature file> --scenario "<name>"`, in the green step.
 - A new or changed scenario needs the user's approval. A fresh `sdd-flow-spec-writer` subagent then makes the change.
-- You do not judge your own code. A read-only `sdd-flow-code-reviewer` does, and the orchestrator relays its findings to you.
+- You do not judge your own code. A read-only `sdd-flow-code-reviewer` does (`sdd-flow-reviewer-generic` at Tier 1), and the orchestrator relays its findings to you.
 - File each follow-up finding that the orchestrator relays with `create-follow-up.py`.
 
 The `sdd_feature_guard.py` hook denies an `Edit`, `MultiEdit`, `Write` or `NotebookEdit` call on a `*.feature` path. It also denies a Bash command that writes to a `*.feature` path. Commands that only read a feature file, and `remove-wip.py`, stay allowed.

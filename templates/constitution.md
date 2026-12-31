@@ -1,6 +1,6 @@
 # Project constitution
 
-Read by every sdd-flow reviewer (`sdd-flow-code-reviewer`, the three spec reviewer roles) and by the implementer, at every tier. Keep this file short — once it passes roughly 200 lines, move whatever can be checked mechanically into a CI check instead of adding another sentence here. A longer file costs inference budget without raising the odds an agent actually follows any single rule in it.
+Read by every sdd-flow reviewer (`sdd-flow-code-reviewer`, the three spec reviewer roles, and `sdd-flow-reviewer-generic` at Tier 1) and by the implementer, at every tier. Keep this file short — once it passes roughly 200 lines, move whatever can be checked mechanically into a CI check instead of adding another sentence here. A longer file costs inference budget without raising the odds an agent actually follows any single rule in it.
 
 **Before filling this in:** a first draft needs someone who knows the architecture, not a filled-in template — a rule written by whoever happened to run `sdd-flow-init` is easy to contradict by accident the first time an agent hits a case the rule's author didn't think of.
 
@@ -15,7 +15,7 @@ _MUST-level rules that never get waived: tech stack, banned patterns, licensing 
 
 ## Simplicity
 
-_Checked by `sdd-flow-code-reviewer` as a `follow-up:` finding — never `blocking:`. No speculative features, no unrequested abstractions, no reinventing the standard library or an existing in-repo utility. Simplicity is a style lens: it can never excuse a missing validation, error-handling path, or spec-required edge case — those are correctness bugs, reported as such instead._
+_Checked by `sdd-flow-code-reviewer` (or `sdd-flow-reviewer-generic` at Tier 1) as a `follow-up:` finding — never `blocking:`. No speculative features, no unrequested abstractions, no reinventing the standard library or an existing in-repo utility. Simplicity is a style lens: it can never excuse a missing validation, error-handling path, or spec-required edge case — those are correctness bugs, reported as such instead._
 
 ## Conventions
 
