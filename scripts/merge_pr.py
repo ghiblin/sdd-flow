@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Squash-merge a feature PR, clean up its worktree/branch, and close the
-feature's GitHub main issue (plus refuse if the main issue is not
-sdd:stage:verified, or if any sdd:task sub-issue is still open).
+"""Squash-merge a feature or epic PR, clean up its worktree/branch, and close the
+main issue (plus refuse if a feature's main issue is not sdd:stage:verified, an
+epic's is not sdd:epic-stage:ready-to-merge, or any of its sub-issues — a
+feature's sdd:task items, or an epic's linked feature issues — is still open).
 
-The main issue number is taken from the branch name (sdd/<n>-<slug>).
+The main issue number is taken from the branch name: sdd/<n>-<slug> for a feature,
+sdd/epic-<n>-<slug> for an epic (sdd-flow-epic's own close step moves an epic to
+sdd:epic-stage:ready-to-merge and opens its PR into main; this script only merges
+it, the same way it merges any feature's PR once sdd-flow-pr-validate is done).
 
 Takes either a worktree name (the common case, when a worktree for the
 feature is still checked out locally) or --pr <number> (when only the PR
@@ -34,6 +38,7 @@ REMOTE_URL_RE = re.compile(
 )
 
 BRANCH_RE = re.compile(r"^sdd/(?P<number>\d+)-.+$")
+EPIC_BRANCH_RE = re.compile(r"^sdd/epic-(?P<number>\d+)-.+$")
 
 
 def parse_owner_repo(remote_url: str) -> str:
@@ -51,6 +56,19 @@ def issue_number_from_branch(branch: str) -> int:
             f"'sdd/<issue-number>-<slug>'). Check out the feature branch first."
         )
     return int(match["number"])
+
+
+def parse_branch(branch: str) -> tuple[int, bool]:
+    """(issue number, is_epic) for an `sdd/epic-<n>-<slug>` or `sdd/<n>-<slug>` branch.
+
+    The epic form is checked first: `sdd/epic-7-x` would otherwise fail `BRANCH_RE`
+    (its digit group sits right after `sdd/`, not after `sdd/epic-`) and be reported
+    as not-an-SDD-branch rather than recognized as an epic.
+    """
+    epic_match = EPIC_BRANCH_RE.match(branch.strip())
+    if epic_match:
+        return int(epic_match["number"]), True
+    return issue_number_from_branch(branch), False
 
 
 def find_worktree_for_branch(repo_root: Path, branch: str) -> Path | None:
@@ -170,7 +188,7 @@ def main() -> None:
             cwd=REPO_ROOT,
         )
         branch = json.loads(pr_json)["headRefName"]
-        issue_number = issue_number_from_branch(branch)
+        issue_number, is_epic = parse_branch(branch)
         worktree_path = find_worktree_for_branch(REPO_ROOT, branch)
         worktree_label = worktree_path.name if worktree_path else "(none found locally)"
     else:
@@ -181,7 +199,7 @@ def main() -> None:
         branch = run(["git", "branch", "--show-current"], cwd=worktree_path)
         if not branch:
             raise SystemExit(f"Could not determine current branch in {worktree_path}")
-        issue_number = issue_number_from_branch(branch)
+        issue_number, is_epic = parse_branch(branch)
 
         repo = args.repo
         if not repo:
@@ -190,29 +208,36 @@ def main() -> None:
         gh_repo_flag = ["-R", repo]
         worktree_label = args.worktree_name
 
+    kind = "epic" if is_epic else "feature"
     print(f"\nMerging PR for branch '{branch}' (worktree: {worktree_label})")
     print(f"Resolved gh repo: {repo}")
-    print(f"Feature main issue: #{issue_number}")
+    print(f"Main issue ({kind}): #{issue_number}")
     if args.dry_run:
-        print("\n(--dry-run: the verified-stage and sub-issue gates run for real and report "
+        print("\n(--dry-run: the stage/open-work gates run for real and report "
               "WOULD REFUSE if they'd block; no CI check, merge, teardown, or issue close will run)\n")
 
-    # 0. Stage gate — refuse to merge unless the main issue has been through
-    # sdd-flow-pr-validate and is labeled sdd:stage:verified.
+    # 0. Stage gate. A feature must have been through sdd-flow-pr-validate
+    # (sdd:stage:verified); an epic must have been through sdd-flow-epic's own
+    # close step (sdd:epic-stage:ready-to-merge) instead — it has no
+    # sdd:stage:* label of its own.
+    required_label = "sdd:epic-stage:ready-to-merge" if is_epic else "sdd:stage:verified"
     label_names = run(
         ["gh", "issue", "view", str(issue_number), *gh_repo_flag, "--json", "labels", "-q", ".labels[].name"],
         cwd=REPO_ROOT,
     ).splitlines()
-    if "sdd:stage:verified" not in label_names:
-        msg = f"Feature #{issue_number} is not sdd:stage:verified — run sdd-flow-pr-validate before merging."
+    if required_label not in label_names:
+        verb = "sdd-flow-epic (its close step)" if is_epic else "sdd-flow-pr-validate"
+        msg = f"{kind.capitalize()} #{issue_number} is not {required_label} — run {verb} before merging."
         if args.dry_run:
             print(f"WOULD REFUSE: {msg}")
         else:
             raise SystemExit(msg)
 
-    # 0b. Sub-issue gate — refuse to merge while any sdd:task sub-issue is
-    # still open. Uses the GraphQL subIssues query (the reliable path; gh
-    # issue list has no confirmed parent qualifier on 2.92).
+    # 0b. Open-work gate — refuse to merge while any sub-issue is still open:
+    # a feature's own sdd:task sub-issues, or an epic's linked feature main
+    # issues (nested the same way via GitHub's sub-issue relationship). Uses
+    # the GraphQL subIssues query (the reliable path; gh issue list has no
+    # confirmed parent qualifier on 2.92) — the same query either way.
     main_id = run(
         ["gh", "issue", "view", str(issue_number), *gh_repo_flag, "--json", "id", "-q", ".id"],
         cwd=REPO_ROOT,
@@ -230,9 +255,11 @@ def main() -> None:
     still_open = [x for x in nodes if x["state"] == "OPEN"]
     if still_open:
         listing = "\n".join(f"  #{x['number']} {x['title']}" for x in still_open)
+        what = "linked features" if is_epic else "sub-issues"
+        how = "" if is_epic else " (via sdd-flow-reconcile)"
         msg = (
-            f"Feature #{issue_number} still has open sub-issues — finish or close "
-            f"them (via sdd-flow-reconcile) before merging:\n{listing}"
+            f"{kind.capitalize()} #{issue_number} still has open {what} — finish or close "
+            f"them{how} before merging:\n{listing}"
         )
         if args.dry_run:
             print(f"WOULD REFUSE: {msg}")
@@ -293,7 +320,7 @@ def main() -> None:
     run(["git", "pull"], cwd=REPO_ROOT, dry_run=args.dry_run)
     latest_commit = run(["git", "log", "-1", "--oneline"], cwd=REPO_ROOT, dry_run=args.dry_run)
 
-    # 6. Close the feature's main issue
+    # 6. Close the main issue (the epic itself, or the feature)
     run(
         ["gh", "issue", "close", str(issue_number), *gh_repo_flag, "--reason", "completed"],
         cwd=REPO_ROOT,
@@ -304,7 +331,7 @@ def main() -> None:
     print(f"Branch:  {branch} deleted (local + remote)")
     print(f"Worktree: {worktree_label} removed" if worktree_path else "Worktree: none to remove")
     print(f"Latest main commit: {latest_commit}")
-    print(f"Closed feature main issue: #{issue_number}")
+    print(f"Closed {kind} main issue: #{issue_number}")
 
 
 if __name__ == "__main__":

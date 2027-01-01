@@ -98,7 +98,7 @@ outcome: sent back for implementation   (sdd-flow-pr-validate only, when step 3 
 
 NEEDS_REVIEWS
 issue: #<n>   branch: sdd/<n>-<slug>   round: <k> (one more than however many prior review-finding files of that same kind this issue already has — sdd-flow-pr-validate never re-reviews its own fix, so this is always a fresh pass)
-diff: main...HEAD | <base-sha>..HEAD
+diff: <base-branch>...HEAD | <base-sha>..HEAD   (base-branch: main, or the linked epic's own branch per Base branch below)
 code-review effort: <default | low>
 spec sections: <paths#headings>
 rules: <crate>/RULES.md, ...
@@ -168,6 +168,16 @@ Wait for each result. Never predict or summarise a subagent's result before it a
 
 **Collecting free text.** Whenever an option below needs the user's own words (`Request changes`, `Answer the subagent`) and they picked the option rather than typing via Other, ask for the text with a plain message ("Type your changes / answer:") and wait for their next message. Forward exactly what they write. Never compose it yourself.
 
+## Base branch
+
+Every feature's base is `main`, unless its main issue's `**Epic:**` line names an epic (`sdd-flow-epic` links a feature to one; the line is then `#<e>` instead of `_none_`) — its base is that epic's own branch instead (`sdd/epic-<e>-<slug>`, read from the epic issue's own `**Branch:**` line). Resolve it with:
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-base-branch.py <n>
+```
+
+This is what **Checkpoint Plan**, **Checkpoint A** and **Independent reviews** below mean by `<base>` wherever they once assumed `main` outright — an epic-linked feature's own stage subagents (`sdd-flow-plan`/`sdd-flow-draft`'s worktree creation, `sdd-flow-pr-validate`'s diff range and PR `--base`) resolve the same value themselves; the orchestrator only needs it for the diffs it reads or rewrites directly. A feature with no epic resolves to `main`, so nothing here changes for the common case.
+
 ## Stages
 
 | # | Stage | Subagent skill | Then |
@@ -202,7 +212,7 @@ Either way this only changes which option is offered/recommended first — the u
 
 - **Plan — after planning:** it starts when a `sdd-flow-plan` subagent ends with a `NEEDS_INPUT` whose question starts with `Approve the plan?`. Do not relay that question yet.
   1. **Notify** `#<n>: plan drafted — review before spec work begins`.
-  2. Show the user the issue's `## Why`, `## Rules` and `## Definition of done` sections (same extraction, each between its own heading and the next heading or `<!-- sdd:end -->`) alongside the `## Plan` block (read it from `gh issue view <n> --json body` and extract the text between the `## Plan` heading and the next heading or `<!-- sdd:end -->`) and any new ADR files — this is the first point in the pipeline where the user sees the whole captured intent at once, not only the Plan: `base=$(git -C <worktree> merge-base HEAD main origin/main 2>/dev/null || git -C <worktree> merge-base HEAD main 2>/dev/null || git -C <worktree> merge-base HEAD origin/main) && [ -n "$base" ] && git -C <worktree> diff --stat "$base" -- docs/adr` first, then the same command without `--stat` to show the content. If the same `gh issue view` body also has a `## Task Map` heading, extract and show that block too (between its own heading and the next heading or `<!-- sdd:end -->`) — the split, its dependency order and each task's branch strategy.
+  2. Show the user the issue's `## Why`, `## Rules` and `## Definition of done` sections (same extraction, each between its own heading and the next heading or `<!-- sdd:end -->`) alongside the `## Plan` block (read it from `gh issue view <n> --json body` and extract the text between the `## Plan` heading and the next heading or `<!-- sdd:end -->`) and any new ADR files — this is the first point in the pipeline where the user sees the whole captured intent at once, not only the Plan: `bb=$(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-base-branch.py <n>) && base=$(git -C <worktree> merge-base HEAD "$bb" "origin/$bb" 2>/dev/null || git -C <worktree> merge-base HEAD "$bb" 2>/dev/null || git -C <worktree> merge-base HEAD "origin/$bb") && [ -n "$base" ] && git -C <worktree> diff --stat "$base" -- docs/adr` first (`$bb` — see **Base branch** above — is `main` unless the issue is epic-linked), then the same command without `--stat` to show the content. If the same `gh issue view` body also has a `## Task Map` heading, extract and show that block too (between its own heading and the next heading or `<!-- sdd:end -->`) — the split, its dependency order and each task's branch strategy.
   3. Also `Read` every new file that `git -C <worktree> status --porcelain -uall -- docs/adr` lists as untracked (`??`).
   4. Only now relay the question: `AskUserQuestion` with `Approve the plan? (plan <k>)`, and the options `Approve` / `Request changes`. On `Approve`, resume the subagent with `USER ANSWER: approved`. It checks the approval line off and sets `sdd:stage:plan-approved`.
   5. On changes: dispatch a fresh `sdd-flow-plan` subagent with the stage note "The user requested these changes to the plan: <verbatim>". Then repeat Checkpoint Plan.
@@ -210,9 +220,9 @@ Either way this only changes which option is offered/recommended first — the u
 - **A — after draft:** it starts when a `sdd-flow-draft` subagent ends with a `NEEDS_INPUT` whose question starts with `Approve the spec section?`. Do not relay that question yet.
   1. **Notify** `#<n>: spec drafted — review before implementation`.
   2. Show the user the drafted section(s), the drafted `@wip` scenarios and their step-definition stubs, committed or not.
-     1. The base is the newest commit that the branch shares with `main` or `origin/main`. Thus newer upstream commits stay out of the diff. If only one of the two exists, the base comes from that one. Shell variables do not carry over between Bash calls, so each command below finds the base again. If a command fails because it finds no base, stop. Report the missing base to the user.
-     2. Run `base=$(git -C <worktree> merge-base HEAD main origin/main 2>/dev/null || git -C <worktree> merge-base HEAD main 2>/dev/null || git -C <worktree> merge-base HEAD origin/main) && [ -n "$base" ] && git -C <worktree> diff --stat "$base" -- docs/specs '*.feature' '*/tests/*'` first.
-     3. Then run `base=$(git -C <worktree> merge-base HEAD main origin/main 2>/dev/null || git -C <worktree> merge-base HEAD main 2>/dev/null || git -C <worktree> merge-base HEAD origin/main) && [ -n "$base" ] && git -C <worktree> diff "$base" -- docs/specs '*.feature' '*/tests/*'`. Show its output to the user.
+     1. The base is the newest commit that the branch shares with its own base branch (`$bb` — see **Base branch** above — or `origin/$bb`). Thus newer upstream commits stay out of the diff. If only one of the two exists, the base comes from that one. Shell variables do not carry over between Bash calls, so each command below finds the base again. If a command fails because it finds no base, stop. Report the missing base to the user.
+     2. Run `bb=$(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-base-branch.py <n>) && base=$(git -C <worktree> merge-base HEAD "$bb" "origin/$bb" 2>/dev/null || git -C <worktree> merge-base HEAD "$bb" 2>/dev/null || git -C <worktree> merge-base HEAD "origin/$bb") && [ -n "$base" ] && git -C <worktree> diff --stat "$base" -- docs/specs '*.feature' '*/tests/*'` first.
+     3. Then run the same `bb=...`/`base=...` resolution again (shell variables do not carry over between Bash calls) followed by `git -C <worktree> diff "$base" -- docs/specs '*.feature' '*/tests/*'`. Show its output to the user.
      4. After a **Scoped draft**, use the scoped base in place of steps 2 and 3. Thus the user sees only the scoped amendment. Run `git -C <worktree> diff --stat <scoped base> -- docs/specs '*.feature' '*/tests/*'` first. Then run `git -C <worktree> diff <scoped base> -- docs/specs '*.feature' '*/tests/*'`. Show its output to the user. Also show the sub-issues that the scoped draft wrote.
   3. Also `Read` every new file that `git -C <worktree> status --porcelain -uall -- docs/specs '*.feature' '*/tests/*'` lists as untracked (`??`). `-uall` lists the files inside a new folder, not only the folder.
   4. Only now relay the question: `AskUserQuestion` with the question of the block, `Approve the spec section? (draft <k>)`, and the options `Approve` / `Request changes`. The user approves the spec and the scenarios together. On `Approve`, resume the subagent with `USER ANSWER: approved`. It checks the approval line off and sets `sdd:stage:spec-approved`.
@@ -292,7 +302,7 @@ The spec writer never patches a solution-impacting discovery in place; it asks f
 
 ## Independent reviews (`NEEDS_REVIEWS`)
 
-Your cwd is the main checkout, where `HEAD` is `main` — so never pass the block's range as-is. Rewrite it against the feature branch first: `main...HEAD` → `main...sdd/<n>-<slug>`, `<base-sha>..HEAD` → `<base-sha>..sdd/<n>-<slug>`, and give both reviewers the worktree path.
+Your cwd is the main checkout, where `HEAD` is `main` — so never pass the block's range as-is. First resolve `<base-branch>` per **Base branch** above (`main`, or the linked epic's own branch — a name reachable from the main checkout too, since every worktree shares the repo's refs). Rewrite the block's range against the feature branch: `<base-branch>...HEAD` → `<base-branch>...sdd/<n>-<slug>`, `<base-sha>..HEAD` → `<base-sha>..sdd/<n>-<slug>`, and give both reviewers the worktree path.
 
 **Tier-scoped fan-out.** Read the issue's `sdd:tier:<n>` label and its `get-tier-profile`. At Tier 2 (`code_review_rounds: 2`, the full profile) run both reviews below. At Tier 0/1 (`code_review_rounds: 1`) run **only** review 1 (Code review); skip review 2 (Spec conformance) entirely — a gherkin-free, single- or zero-reviewer-role tier has no multi-role spec for a second reviewer to check conformance against, and running it anyway would be exactly the "feature-grade ceremony on a small change" this plugin exists to avoid.
 

@@ -52,6 +52,18 @@ class IssueNumberFromBranch(unittest.TestCase):
             merge_pr.issue_number_from_branch("sdd/foo-bar")
 
 
+class ParseBranch(unittest.TestCase):
+    def test_a_feature_branch_is_not_an_epic(self):
+        self.assertEqual(merge_pr.parse_branch("sdd/42-my-feature"), (42, False))
+
+    def test_an_epic_branch_is_recognized(self):
+        self.assertEqual(merge_pr.parse_branch("sdd/epic-7-passwordless-auth"), (7, True))
+
+    def test_a_non_sdd_branch_raises(self):
+        with self.assertRaises(SystemExit):
+            merge_pr.parse_branch("main")
+
+
 class WorktreeLookup(unittest.TestCase):
     """find_worktree_for_branch / local_branch_exists against a real repo,
     so the --pr path (which has no worktree-name to go by) is exercised the

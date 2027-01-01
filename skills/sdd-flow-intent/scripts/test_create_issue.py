@@ -84,6 +84,7 @@ class CreateIssue(unittest.TestCase):
             "**Stage:** planning\n"
             "**Worktree:** .claude/worktrees/add-router\n"
             "**Branch:** sdd/5-add-router\n"
+            "**Epic:** _none_\n"
             "**Spec files:** docs/specs/crates/dietpal-agent.md, docs/specs/server/chat-api.md\n"
             "## Why\n"
             "_none_\n"

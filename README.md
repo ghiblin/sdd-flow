@@ -40,6 +40,10 @@ Classification happens once per intent (and once per split-off piece, if `sdd-fl
 - At Tier 2, `sdd-flow-plan` must name at least one alternative approach it seriously considered and rejected, not only the chosen approach's trade-offs — closing a concrete failure mode where a single recommended option quietly narrows the design space before the user ever sees it.
 - `sdd-flow-spec-health`, standalone and repo-wide (not tied to any one feature's pipeline): flags a `docs/specs/` file whose module's code has moved on without it (`STALE`), or one with only a single commit ever (`SINGLE-COMMIT`) — a heuristic nudge, never a gate.
 
+## Epics
+
+A feature can optionally sit inside an **epic**: a features container with its own GitHub issue (`sdd:epic`) and its own branch (`sdd/epic-<n>-<slug>`). `sdd-flow-epic` turns a multi-feature initiative's use cases into the components and data model they touch, the feature issues that implement them (linking existing ones, or pointing the user at `claude --agent sdd-flow "epic #<e>: <use case>"` to create new ones already linked), and a dependency graph between those features with no cycles — the same "depends on an earlier-declared id" invariant `sdd-flow-plan`'s own Task Map uses one level down. Every linked feature branches from the epic branch instead of `main` and merges its PR back into it instead of `main` (both resolved automatically — `scripts/resolve-base-branch.py` — so the rest of that feature's pipeline is unchanged); the epic branch itself merges into `main`, via the same `sdd-flow-merge-pr`, only once every linked feature issue is closed. Standalone — run `/sdd-flow-epic` directly, the same way as `sdd-flow-merge-pr`, not through the `sdd` orchestrator.
+
 ## Installing
 
 From inside the target project, on Claude Code 2.1.275 or later:
@@ -75,7 +79,7 @@ See `docs/config-reference.md` for the full key reference, including which alter
 ```
 .claude-plugin/plugin.json   plugin manifest
 agents/                      the orchestrator + its subagents (sdd-flow-*)
-skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks) + sdd-flow-merge-pr (user-triggered only: squash-merge a verified PR by worktree name or `--pr <number>`, tear down its worktree/branch, close the main issue) + sdd-flow-spec-health (standalone, repo-wide: flags a drifted or abandoned docs/specs/ file, not tied to any one feature)
+skills/                      sdd-flow (orchestrator wrapper) + the 8 pipeline skills (sdd-flow-init/intent/plan/draft/tdd/reconcile/pr-validate/validate-tasks) + sdd-flow-merge-pr (user-triggered only: squash-merge a verified feature's or a ready epic's PR by worktree name or `--pr <number>`, tear down its worktree/branch, close the main issue) + sdd-flow-spec-health (standalone, repo-wide: flags a drifted or abandoned docs/specs/ file, not tied to any one feature) + sdd-flow-epic (standalone: plans a multi-feature epic — use cases, components, data model, linked features, their dependency graph — and its own branch)
 hooks/                       sdd_gate_guard.py (hard build-gate check) + sdd_feature_guard.py (implementer can't edit feature files) + sdd_worktree_guard.py (stage subagents can't write to the main checkout) + agent-monitor.tsx (SDD Flow pane: which stage/implementer/reviewer subagent is running, on which model, its total tokens used and context window fill)
 output-styles/               concise.md, force-for-plugin: true — concise output for the whole session whenever this plugin is enabled
 scripts/                     shared stdlib-Python helpers + their unittest suites (including spec_lint.py, the formal-layer spec linter, and spec_health.py, the drift/staleness check)
